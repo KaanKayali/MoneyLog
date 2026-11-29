@@ -32,7 +32,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onOpe
       <div className="header-topline">
         <div className="header-brand">
           <img
-            src="/images/moneylog-logo.png"
+            src={`${import.meta.env.BASE_URL}images/moneylog-logo.png`}
             alt="MoneyLog"
             className="header-logo"
           />

@@ -48,7 +48,7 @@ export const AuthModal: React.FC = () => {
         
         {/* Header */}
         <div className="text-center mb-6">
-          <img src="/images/moneylog-logo.png" alt="" className="mx-auto mb-3 h-14 w-14 object-contain" />
+          <img src={`${import.meta.env.BASE_URL}images/moneylog-logo.png`} alt="" className="mx-auto mb-3 h-14 w-14 object-contain" />
           <h2 className="text-2xl font-bold text-[#23272d] tracking-tight">
             Money<span className="text-[#b95353]">Log</span>
           </h2>

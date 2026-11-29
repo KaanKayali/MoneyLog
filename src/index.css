@@ -33,7 +33,7 @@ body {
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
-  background: #edf0f4 url("/images/background-desktop.png") center / cover fixed no-repeat;
+  background: #edf0f4 url("./assets/background-desktop.png") center / cover fixed no-repeat;
 }
 
 button,
@@ -361,7 +361,7 @@ select:focus-visible {
 
 @media (max-width: 768px) {
   body {
-    background-image: url("/images/background-phone.png");
+    background-image: url("./assets/background-phone.png");
     background-position: center center;
     background-attachment: scroll;
   }

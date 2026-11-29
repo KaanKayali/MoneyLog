@@ -81,7 +81,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const loginWithGoogle = async () => {
-    if (!auth) throw new Error("Firebase Auth unavailable");
+    if (!auth) throw new Error("Firebase Auth unavailable: check the VITE_FIREBASE_* build configuration in GitHub Actions.");
     const res = await signInWithPopup(auth, googleProvider);
     if (res.user) {
       await fetchUserProfile(res.user);
@@ -89,7 +89,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginWithEmail = async (email: string, pass: string) => {
-    if (!auth) throw new Error("Firebase Auth unavailable");
+    if (!auth) throw new Error("Firebase Auth unavailable: check the VITE_FIREBASE_* build configuration in GitHub Actions.");
     const res = await signInWithEmailAndPassword(auth, email, pass);
     if (res.user) {
       await fetchUserProfile(res.user);
@@ -97,7 +97,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const registerWithEmail = async (email: string, pass: string, name?: string) => {
-    if (!auth) throw new Error("Firebase Auth unavailable");
+    if (!auth) throw new Error("Firebase Auth unavailable: check the VITE_FIREBASE_* build configuration in GitHub Actions.");
     const res = await createUserWithEmailAndPassword(auth, email, pass);
     if (res.user && db) {
       const initialProfile: UserProfile = {
