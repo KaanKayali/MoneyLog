@@ -46,8 +46,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const formatMoney = (amountInCHF: number): string => {
     const converted = convertFromCHF(amountInCHF);
-    const absVal = Math.abs(converted);
-    const formattedNum = absVal.toLocaleString(language === 'de' ? 'de-CH' : 'en-US', {
+    const formattedNum = converted.toLocaleString(language === 'de' ? 'de-CH' : 'en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2
     });

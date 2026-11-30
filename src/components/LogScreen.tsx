@@ -49,7 +49,8 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
 
   const now = new Date();
   const dateLocale = language === 'de' ? 'de-CH' : 'en-US';
-  const formattedBalance = formatMoney(userProfile?.currentBalance ?? 0);
+  const currentBalance = userProfile?.currentBalance ?? 0;
+  const formattedBalance = formatMoney(currentBalance);
   const formattedDateTime = now.toLocaleDateString(dateLocale, {
     day: '2-digit',
     month: '2-digit',
@@ -121,7 +122,9 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
       
       {/* Title as in mockup */}
       <div className="text-center pt-2">
-        <div className="mx-auto mb-4 inline-flex items-center rounded-full bg-[#d9dde2] px-5 py-3 text-4xl font-extrabold tracking-tight text-[#252a30]">
+        <div className={`mx-auto mb-4 inline-flex items-center rounded-full px-5 py-3 text-4xl font-extrabold tracking-tight ${
+          currentBalance < 0 ? 'bg-[#e4dada] text-[#8f4b4b]' : 'bg-[#d9dde2] text-[#252a30]'
+        }`}>
           {formattedBalance}
         </div>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-[#252a30] tracking-tight">
