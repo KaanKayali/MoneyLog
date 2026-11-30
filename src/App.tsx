@@ -7,13 +7,13 @@ import { InitialBalanceModal } from './components/InitialBalanceModal';
 import { SettingsModal } from './components/SettingsModal';
 import { LogScreen } from './components/LogScreen';
 import { StatsScreen } from './components/StatsScreen';
-import { TodayTransactionsScreen } from './components/TodayTransactionsScreen';
-import { db, collection, query, where, orderBy, getDocs } from './firebase';
+import { HistoryScreen } from './components/HistoryScreen';
+import { db, collection, query, where, orderBy, getDocs, doc, runTransaction } from './firebase';
 import type { Transaction } from './types';
 import { Loader2 } from 'lucide-react';
 
 export const App: React.FC = () => {
-  const { user, userProfile, loading } = useAuth();
+  const { user, userProfile, loading, refreshUserProfile } = useAuth();
   const [currentTab, setCurrentTab] = useState<AppTab>('log');
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -51,6 +51,64 @@ export const App: React.FC = () => {
         console.error("Fallback query failed:", innerErr);
       }
     }
+  };
+
+  const updateTransaction = async (
+    transactionId: string,
+    updates: Pick<Transaction, 'amount' | 'type' | 'category' | 'description'>
+  ) => {
+    const firestore = db;
+    if (!user || !firestore) throw new Error('Transaction storage is unavailable.');
+
+    await runTransaction(firestore, async (firestoreTransaction) => {
+      const transactionRef = doc(firestore, 'transactions', transactionId);
+      const profileRef = doc(firestore, 'users', user.uid);
+      const transactionSnapshot = await firestoreTransaction.get(transactionRef);
+      const profileSnapshot = await firestoreTransaction.get(profileRef);
+      if (!transactionSnapshot.exists() || !profileSnapshot.exists()) {
+        throw new Error('Transaction or account profile no longer exists.');
+      }
+
+      const existing = transactionSnapshot.data() as Omit<Transaction, 'id'>;
+      if (existing.userId !== user.uid) throw new Error('This transaction does not belong to the signed-in user.');
+      const oldAmount = existing.type === 'expense' || existing.amount < 0
+        ? -Math.abs(existing.amount)
+        : Math.abs(existing.amount);
+      const newBalance = Number(profileSnapshot.data().currentBalance ?? 0) + updates.amount - oldAmount;
+
+      firestoreTransaction.update(transactionRef, updates);
+      firestoreTransaction.update(profileRef, { currentBalance: newBalance });
+    });
+
+    await Promise.all([fetchTransactions(), refreshUserProfile()]);
+  };
+
+  const deleteTransaction = async (transactionId: string) => {
+    const firestore = db;
+    if (!user || !firestore) throw new Error('Transaction storage is unavailable.');
+
+    await runTransaction(firestore, async (firestoreTransaction) => {
+      const transactionRef = doc(firestore, 'transactions', transactionId);
+      const profileRef = doc(firestore, 'users', user.uid);
+      const transactionSnapshot = await firestoreTransaction.get(transactionRef);
+      const profileSnapshot = await firestoreTransaction.get(profileRef);
+      if (!transactionSnapshot.exists() || !profileSnapshot.exists()) {
+        throw new Error('Transaction or account profile no longer exists.');
+      }
+
+      const existing = transactionSnapshot.data() as Omit<Transaction, 'id'>;
+      if (existing.userId !== user.uid) throw new Error('This transaction does not belong to the signed-in user.');
+      const amount = existing.type === 'expense' || existing.amount < 0
+        ? -Math.abs(existing.amount)
+        : Math.abs(existing.amount);
+
+      firestoreTransaction.delete(transactionRef);
+      firestoreTransaction.update(profileRef, {
+        currentBalance: Number(profileSnapshot.data().currentBalance ?? 0) - amount
+      });
+    });
+
+    await Promise.all([fetchTransactions(), refreshUserProfile()]);
   };
 
   useEffect(() => {
@@ -93,8 +151,12 @@ export const App: React.FC = () => {
               <section className="app-panel tab-panel" hidden={currentTab !== 'log'}>
                 <LogScreen onTransactionAdded={fetchTransactions} />
               </section>
-              <section className="app-panel tab-panel" hidden={currentTab !== 'today'}>
-                <TodayTransactionsScreen transactions={transactions} />
+              <section className="app-panel tab-panel" hidden={currentTab !== 'history'}>
+                <HistoryScreen
+                  transactions={transactions}
+                  onUpdateTransaction={updateTransaction}
+                  onDeleteTransaction={deleteTransaction}
+                />
               </section>
               <section className="app-panel tab-panel" hidden={currentTab !== 'stats'}>
                 <StatsScreen transactions={transactions} />

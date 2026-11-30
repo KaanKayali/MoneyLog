@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { CalendarDays, ChartPie, DoorOpen, Settings2, SquarePlus } from 'lucide-react';
 import { useAuth } from '../AuthContext';
 import { usePreferences } from '../PreferencesContext';
 
-export type AppTab = 'log' | 'today' | 'stats';
+export type AppTab = 'log' | 'history' | 'stats';
 
 interface HeaderProps {
   currentTab: AppTab;
@@ -13,17 +13,42 @@ interface HeaderProps {
 
 const tabs = [
   { id: 'log', icon: SquarePlus },
-  { id: 'today', icon: CalendarDays },
+  { id: 'history', icon: CalendarDays },
   { id: 'stats', icon: ChartPie }
 ] as const;
 
 export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onOpenSettings }) => {
   const { user, logout } = useAuth();
   const { t } = usePreferences();
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  useEffect(() => {
+    if (!logoutConfirmOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !loggingOut) setLogoutConfirmOpen(false);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [logoutConfirmOpen, loggingOut]);
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    setLogoutError(false);
+    try {
+      await logout();
+      setLogoutConfirmOpen(false);
+    } catch (error) {
+      console.error('Sign out failed:', error);
+      setLogoutError(true);
+      setLoggingOut(false);
+    }
+  };
 
   const labels = {
     log: t.tabLog,
-    today: t.tabToday,
+    history: t.tabHistory,
     stats: t.tabStats
   };
 
@@ -36,11 +61,11 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onOpe
             alt="MoneyLog"
             className="header-logo"
           />
-          <div className="flex items-baseline gap-2">
+          <div className="flex items-center gap-2">
             <span className="header-wordmark">
               Money<span className="text-[#b95353]">Log</span>
             </span>
-            <span className="hidden text-xs font-normal text-[#737d89] sm:inline">v1.0.0</span>
+            <span className="text-xs font-normal text-[#737d89]">v1.0.0</span>
           </div>
         </div>
 
@@ -57,7 +82,10 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onOpe
             </button>
             <button
               type="button"
-              onClick={logout}
+              onClick={() => {
+                setLogoutError(false);
+                setLogoutConfirmOpen(true);
+              }}
               title={t.logout}
               aria-label={t.logout}
               className="header-action header-logout"
@@ -84,6 +112,45 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onOpe
           ))}
         </nav>
       )}
+      {logoutConfirmOpen && (
+        <div
+          className="settings-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !loggingOut) setLogoutConfirmOpen(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="logout-confirm-title"
+            className="settings-dialog max-w-md"
+          >
+            <h2 id="logout-confirm-title" className="text-xl font-bold text-[#252a30]">
+              {t.logoutConfirmTitle}
+            </h2>
+            <p className="mt-2 text-sm text-[#707883]">{t.logoutConfirmMessage}</p>
+            {logoutError && <p role="alert" className="mt-3 text-sm font-medium text-[#b95353]">{t.logoutFailed}</p>}
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setLogoutConfirmOpen(false)}
+                disabled={loggingOut}
+                className="settings-choice"
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                disabled={loggingOut}
+                className="mockup-btn-primary px-4 py-2 text-sm"
+              >
+                {loggingOut ? t.saving : t.logoutConfirmAction}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </header>
   );
 };
@@ -99,7 +166,7 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({ currentTab, 
   const { t } = usePreferences();
   const labels = {
     log: t.tabLog,
-    today: t.tabToday,
+    history: t.tabHistory,
     stats: t.tabStats
   };
 
@@ -122,7 +189,8 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({ currentTab, 
           aria-current={currentTab === id ? 'page' : undefined}
           className={`mobile-navigation-item ${currentTab === id ? 'is-active' : ''}`}
         >
-          <Icon className="h-6 w-6" aria-hidden="true" />
+          <Icon className="h-5 w-5" aria-hidden="true" />
+          <span className="text-[10px] font-semibold leading-none">{labels[id]}</span>
         </button>
       ))}
     </nav>

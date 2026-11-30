@@ -41,15 +41,16 @@ and exact timestamp. Your entries stay connected to your account and can be anal
 - Saves the exact date and time automatically.
 - Recalculates and updates the current account balance immediately.
 
-### Today's Overview
+### Transaction History
 
-- Review every transaction recorded during the current day.
-- View today's income and expenses separately.
-- Keep a clear, focused summary of daily financial activity.
+- Review all recorded transactions, grouped by day.
+- See the category icon, exact date, and 24-hour time for every entry.
 
-### Statistics and History
+### Statistics
 
 - Compare expenses by category with a visual chart.
+- Compare weekday and weekend spending for each category.
+- Follow estimated balance changes over time, with increases and decreases highlighted.
 - Identify the biggest expense and the most expensive spending location.
 - Search transaction history by place or description.
 - Review exact dates, times, categories, descriptions, and amounts.
@@ -67,6 +68,7 @@ and exact timestamp. Your entries stay connected to your account and can be anal
 - Use a three-tab desktop navigation or a bottom navigation bar on mobile.
 - Enjoy layouts designed for laptop, tablet, and phone screens.
 - Navigate with clear labels, accessible controls, and helpful empty states.
+- Add MoneyLog to a phone's home screen with the supplied app icon.
 
 ---
 

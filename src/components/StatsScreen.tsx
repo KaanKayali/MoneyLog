@@ -3,25 +3,23 @@ import { useAuth } from '../AuthContext';
 import { usePreferences } from '../PreferencesContext';
 import { CURRENCY_RATES, type Transaction } from '../types';
 import { 
-  PieChart, 
-  Pie, 
+  Bar,
+  BarChart,
+  CartesianGrid,
   Cell,
-  ResponsiveContainer
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis
 } from 'recharts';
 import { 
   ArrowUpRight, 
   ArrowDownLeft, 
   TrendingUp, 
-  ChevronRight, 
-  Utensils, 
-  ShoppingBag, 
-  Train, 
-  Home, 
-  Sparkles, 
-  HeartPulse, 
-  CreditCard, 
-  CircleDot,
-  Calendar,
   Search
 } from 'lucide-react';
 
@@ -31,19 +29,32 @@ interface StatsScreenProps {
 
 type Timeframe = 'all' | '7days' | '30days' | 'thisMonth';
 
+interface BalancePoint {
+  timestamp: number;
+  balance: number;
+}
+
+const getBalanceChange = (transaction: Transaction) =>
+  transaction.amount < 0 || transaction.type === 'expense'
+    ? -Math.abs(transaction.amount)
+    : Math.abs(transaction.amount);
+
+const getTransactionTimestamp = (transaction: Transaction) => {
+  const timestamp = Date.parse(transaction.timestamp);
+  return Number.isFinite(timestamp) ? timestamp : transaction.createdAt;
+};
+
 export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
   const { userProfile } = useAuth();
   const { 
     t, 
-    language, 
+    language,
     currency, 
-    formatMoney, 
-    convertFromCHF
+    formatMoney
   } = usePreferences();
 
   const [timeframe, setTimeframe] = useState<Timeframe>('thisMonth');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [showAllRecent, setShowAllRecent] = useState<boolean>(false);
 
   // Filter transactions
   const filteredTransactions = useMemo(() => {
@@ -125,36 +136,102 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
     return sorted;
   }, [filteredTransactions, currency]);
 
-  // Category Icon helper
-  const getCategoryIcon = (catName: string) => {
-    const lower = catName.toLowerCase();
-    if (lower.includes('essen') || lower.includes('food') || lower.includes('drink')) {
-      return <Utensils className="w-4 h-4 text-[#707883]" />;
-    }
-    if (lower.includes('shop') || lower.includes('einkauf')) {
-      return <ShoppingBag className="w-4 h-4 text-[#707883]" />;
-    }
-    if (lower.includes('transport') || lower.includes('zug') || lower.includes('reise') || lower.includes('sbb')) {
-      return <Train className="w-4 h-4 text-[#707883]" />;
-    }
-    if (lower.includes('wohn') || lower.includes('haus') || lower.includes('living')) {
-      return <Home className="w-4 h-4 text-[#707883]" />;
-    }
-    if (lower.includes('gesund') || lower.includes('health') || lower.includes('arzt')) {
-      return <HeartPulse className="w-4 h-4 text-[#707883]" />;
-    }
-    if (lower.includes('abo') || lower.includes('sub')) {
-      return <CreditCard className="w-4 h-4 text-[#707883]" />;
-    }
-    if (lower.includes('freizeit') || lower.includes('leisure')) {
-      return <Sparkles className="w-4 h-4 text-[#707883]" />;
-    }
-    return <CircleDot className="w-4 h-4 text-[#707883]" />;
-  };
+  const weekdayWeekendStats = useMemo(() => {
+    const totals = new Map<string, { weekdays: number; weekend: number }>();
 
-  const displayedRecent = showAllRecent 
-    ? filteredTransactions 
-    : filteredTransactions.slice(0, 4);
+    filteredTransactions.forEach((transaction) => {
+      if (transaction.amount >= 0 && transaction.type !== 'expense') return;
+
+      const category = transaction.category || t.catOther;
+      const total = totals.get(category) ?? { weekdays: 0, weekend: 0 };
+      const day = new Date(transaction.timestamp).getDay();
+      const amount = Math.abs(transaction.amount);
+
+      if (day === 0 || day === 6) {
+        total.weekend += amount;
+      } else {
+        total.weekdays += amount;
+      }
+
+      totals.set(category, total);
+    });
+
+    return Array.from(totals, ([category, amounts]) => ({
+      category,
+      ...amounts,
+      total: amounts.weekdays + amounts.weekend
+    })).sort((a, b) => b.total - a.total);
+  }, [filteredTransactions, t.catOther]);
+
+  const balanceHistoryPoints = useMemo<BalancePoint[]>(() => {
+    const currentBalance = userProfile?.currentBalance;
+    const profileCreatedAt = userProfile?.createdAt;
+    if (currentBalance === undefined || !profileCreatedAt || transactions.length === 0) return [];
+
+    const orderedTransactions = [...transactions].sort(
+      (a, b) => getTransactionTimestamp(a) - getTransactionTimestamp(b)
+    );
+    const netChange = orderedTransactions.reduce(
+      (total, transaction) => total + getBalanceChange(transaction),
+      0
+    );
+    let balance = currentBalance - netChange;
+    const dailyChanges = new Map<string, { timestamp: number; change: number }>();
+
+    orderedTransactions.forEach((transaction) => {
+      const timestamp = getTransactionTimestamp(transaction);
+      const date = new Date(timestamp);
+      const dayKey = [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, '0'),
+        String(date.getDate()).padStart(2, '0')
+      ].join('-');
+      const dailyChange = dailyChanges.get(dayKey);
+
+      if (dailyChange) {
+        dailyChange.timestamp = timestamp;
+        dailyChange.change += getBalanceChange(transaction);
+      } else {
+        dailyChanges.set(dayKey, { timestamp, change: getBalanceChange(transaction) });
+      }
+    });
+
+    const firstTransactionTimestamp = getTransactionTimestamp(orderedTransactions[0]);
+    const profileCreatedTimestamp = Date.parse(profileCreatedAt);
+    const startTimestamp = Number.isFinite(profileCreatedTimestamp) && profileCreatedTimestamp < firstTransactionTimestamp
+      ? profileCreatedTimestamp
+      : firstTransactionTimestamp - 1;
+    const points: BalancePoint[] = [{ timestamp: startTimestamp, balance }];
+
+    dailyChanges.forEach(({ timestamp, change }) => {
+      balance += change;
+      points.push({ timestamp, balance });
+    });
+
+    return points;
+  }, [transactions, userProfile?.currentBalance, userProfile?.createdAt]);
+
+  const visibleBalancePoints = useMemo(() => {
+    if (timeframe === 'all' || balanceHistoryPoints.length < 2) return balanceHistoryPoints;
+
+    const cutoff = filteredTransactions.reduce(
+      (earliest, transaction) => Math.min(earliest, getTransactionTimestamp(transaction)),
+      Number.POSITIVE_INFINITY
+    );
+    if (!Number.isFinite(cutoff)) {
+      return [balanceHistoryPoints[balanceHistoryPoints.length - 1]];
+    }
+
+    const firstVisibleIndex = balanceHistoryPoints.findIndex((point) => point.timestamp >= cutoff);
+
+    if (firstVisibleIndex === -1) return [balanceHistoryPoints[balanceHistoryPoints.length - 1]];
+    return balanceHistoryPoints.slice(Math.max(firstVisibleIndex - 1, 0));
+  }, [balanceHistoryPoints, filteredTransactions, timeframe]);
+
+  const locale = language === 'de' ? 'de-CH' : 'en-US';
+  const balanceChartHeight = Math.max(240, Math.min(420, visibleBalancePoints.length * 28));
+  const weekdayWeekendChartHeight = Math.max(200, weekdayWeekendStats.length * 44);
+
   const periodLabel = {
     all: t.timeframeAll,
     thisMonth: t.timeframeMonth,
@@ -212,8 +289,8 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
       {/* Current balance */}
       <div className="balance-hero p-6 sm:p-7 relative overflow-hidden">
         {/* Subtle wavy chart background line */}
-        <div className="absolute right-0 bottom-0 top-0 w-2/3 pointer-events-none opacity-20 flex items-center justify-end pr-2">
-          <svg className="w-full h-28" viewBox="0 0 200 60" fill="none" preserveAspectRatio="none">
+        <div className="absolute inset-0 h-full w-full pointer-events-none opacity-20">
+          <svg className="h-full w-full" viewBox="0 0 200 60" fill="none" preserveAspectRatio="none">
             <path d="M0,45 C40,40 60,15 100,28 C140,40 160,10 200,5 L200,60 L0,60 Z" fill="white" />
             <path d="M0,45 C40,40 60,15 100,28 C140,40 160,10 200,5" stroke="white" strokeWidth="2.5" />
           </svg>
@@ -288,8 +365,8 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
 
       </div>
 
-      {/* 3. TOP CATEGORIES & RECENT TRANSACTIONS (MOCKUP 2-COL DESKTOP / ROW MOBILE) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      {/* Spending by category */}
+      <div className="grid grid-cols-1 gap-3.5">
         
         {/* Left: Top Categories Donut Chart */}
         <div className="mockup-card p-4 sm:p-5 flex flex-col">
@@ -319,20 +396,24 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
+                  <Tooltip formatter={(value) => formatMoney(Number(value))} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
 
             {/* Legend with percentages */}
             <div className="flex-1 space-y-1.5 pl-1">
-              {categoryStats.slice(0, 4).map((cat, i) => (
-                <div key={i} className="flex items-center justify-between text-[11px]">
-                  <div className="flex items-center gap-1.5 truncate max-w-[85px]">
+              {categoryStats.map((cat) => (
+                <div
+                  key={cat.name}
+                  className="flex items-center justify-between px-1 py-0.5 text-[11px]"
+                >
+                  <div className="flex min-w-0 items-start gap-1.5">
                     <span 
                       className="w-2 h-2 rounded-full shrink-0" 
                       style={{ backgroundColor: cat.color }} 
                     />
-                    <span className="text-[#4b535b] truncate">{cat.name}</span>
+                    <span className="min-w-0 whitespace-normal break-words leading-tight text-[#4b535b]">{cat.name}</span>
                   </div>
                   <span className="font-bold text-[#252a30]">{cat.percentage}%</span>
                 </div>
@@ -341,69 +422,118 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
           </div>}
         </div>
 
-        {/* Right: Recent Transactions List */}
-        <div className="mockup-card p-4 sm:p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#252a30]">
-              <Calendar className="w-3.5 h-3.5 text-[#707883]" />
-              <span>{t.recentTransactions}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowAllRecent(!showAllRecent)}
-              aria-expanded={showAllRecent}
-              className="text-[11px] font-semibold text-[#707883] hover:text-[#252a30] flex items-center gap-0.5 cursor-pointer"
-            >
-              <span>{showAllRecent ? t.showLess : t.seeAll}</span>
-              <ChevronRight className="w-3 h-3" />
-            </button>
-          </div>
-
-          <div className="space-y-3">
-            {displayedRecent.length === 0 ? (
-              <p className="text-xs text-[#88909b] py-4 text-center">
-                {t.noTransactionsYet}
-              </p>
-            ) : (
-              displayedRecent.map((tx) => {
-                const isTxExpense = tx.amount < 0 || tx.type === 'expense';
-                const txDate = new Date(tx.timestamp);
-                const isToday = new Date().toDateString() === txDate.toDateString();
-                const locale = language === 'de' ? 'de-CH' : 'en-US';
-                const timeStr = txDate.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
-                const dateLabel = isToday
-                  ? `${language === 'de' ? 'Heute' : 'Today'}, ${timeStr}`
-                  : txDate.toLocaleDateString(locale, { day: '2-digit', month: '2-digit' });
-
-                return (
-                  <div key={tx.id} className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 truncate">
-                      <div className="w-7 h-7 rounded-full bg-[#e3e6eb] flex items-center justify-center shrink-0">
-                        {getCategoryIcon(tx.category)}
-                      </div>
-                      <div className="truncate">
-                        <div className="text-xs font-semibold text-[#252a30] truncate">
-                          {tx.category || tx.source}
-                        </div>
-                        <div className="text-[10px] text-[#88909b]">
-                          {dateLabel}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className={`text-xs font-bold shrink-0 text-right ${
-                      isTxExpense ? 'text-[#252a30]' : 'text-[#52796f]'
-                    }`}>
-                      {isTxExpense ? '- ' : '+ '}{currency} {convertFromCHF(Math.abs(tx.amount)).toFixed(2)}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-
       </div>
+
+      <section className="mockup-card space-y-4 p-4 sm:p-5" aria-labelledby="weekday-weekend-title">
+        <h2 id="weekday-weekend-title" className="text-sm font-bold text-[#252a30]">
+          {t.weekdayWeekendTitle}
+        </h2>
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-[11px] text-[#616872]">
+          <span className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5 rounded-sm bg-[#8d99a6]" aria-hidden="true" />
+            {t.weekdays}
+          </span>
+          <span className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5 rounded-sm bg-[#b95353]" aria-hidden="true" />
+            {t.weekend}
+          </span>
+        </div>
+        {weekdayWeekendStats.length === 0 ? (
+          <p className="py-4 text-center text-xs text-[#88909b]">{t.chartNoExpenses}</p>
+        ) : (
+          <div className="w-full min-w-0">
+            <ResponsiveContainer width="100%" height={weekdayWeekendChartHeight}>
+              <BarChart
+                data={weekdayWeekendStats}
+                layout="vertical"
+                barCategoryGap="28%"
+                margin={{ top: 4, right: 12, bottom: 4, left: 0 }}
+              >
+                <CartesianGrid horizontal={false} stroke="#e2e6eb" />
+                <XAxis type="number" hide />
+                <YAxis
+                  type="category"
+                  dataKey="category"
+                  width={110}
+                  tick={{ fill: '#4b535b', fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <Tooltip
+                  formatter={(value, name) => [formatMoney(Number(value)), String(name)]}
+                  cursor={{ fill: 'rgba(255,255,255,0.45)' }}
+                />
+                <Bar dataKey="weekdays" name={t.weekdays} stackId="days" fill="#8d99a6" />
+                <Bar dataKey="weekend" name={t.weekend} stackId="days" fill="#b95353" radius={[0, 7, 7, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </section>
+
+      <section className="mockup-card space-y-3 p-4 sm:p-5" aria-labelledby="balance-history-title">
+        <div>
+          <h2 id="balance-history-title" className="text-sm font-bold text-[#252a30]">{t.balanceHistoryTitle}</h2>
+          <p className="mt-1 text-xs text-[#737d89]">{t.balanceHistorySub}</p>
+        </div>
+        {visibleBalancePoints.length === 0 ? (
+          <p className="py-8 text-center text-xs text-[#88909b]">{t.balanceHistoryEmpty}</p>
+        ) : (
+          <div className="w-full min-w-0">
+            <ResponsiveContainer width="100%" height={balanceChartHeight}>
+              <LineChart
+                data={visibleBalancePoints}
+                margin={{ top: 12, right: 12, bottom: 4, left: 8 }}
+              >
+                <CartesianGrid stroke="#e2e6eb" strokeDasharray="3 4" />
+                <XAxis
+                  dataKey="timestamp"
+                  type="number"
+                  domain={['dataMin', 'dataMax']}
+                  tickFormatter={(value) => new Date(Number(value)).toLocaleDateString(locale, {
+                    day: '2-digit',
+                    month: 'short'
+                  })}
+                  tick={{ fill: '#737d89', fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={{ stroke: '#cbd2da' }}
+                  minTickGap={24}
+                />
+                <YAxis
+                  width={76}
+                  tickFormatter={(value) => formatMoney(Number(value))}
+                  tick={{ fill: '#737d89', fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <Tooltip
+                  labelFormatter={(value) => new Date(Number(value)).toLocaleDateString(locale, {
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric'
+                  })}
+                  formatter={(value) => [formatMoney(Number(value)), t.currentBalance]}
+                  contentStyle={{
+                    border: '1px solid #e2e6eb',
+                    borderRadius: 12,
+                    backgroundColor: '#fff',
+                    fontSize: 12
+                  }}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="balance"
+                  name={t.currentBalance}
+                  stroke="#52796f"
+                  strokeWidth={3}
+                  dot={{ r: 3, fill: '#fff', strokeWidth: 2 }}
+                  activeDot={{ r: 6, fill: '#fff', stroke: '#52796f', strokeWidth: 2 }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </section>
 
     </div>
   );

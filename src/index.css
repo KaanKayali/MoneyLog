@@ -99,8 +99,8 @@ select:focus-visible {
 }
 
 .header-logo {
-  width: 52px;
-  height: 52px;
+  width: 42px;
+  height: 42px;
   flex: 0 0 auto;
   object-fit: contain;
 }
@@ -302,6 +302,62 @@ select:focus-visible {
   background: #526f65;
 }
 
+.history-transaction {
+  position: relative;
+  overflow: hidden;
+}
+
+.history-transaction-content {
+  position: relative;
+  z-index: 1;
+  background: #f0f2f5;
+  transition: transform 180ms ease;
+}
+
+.history-icon-button {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #e3e6eb;
+  color: #616872;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.history-icon-button:hover {
+  background: #d9dee5;
+  color: #252a30;
+}
+
+.history-desktop-delete:hover {
+  background: #b95353;
+  color: #fff;
+}
+
+.history-swipe-delete {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 0;
+  display: none;
+  width: 82px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: #b95353;
+  color: #fff;
+}
+
+.history-edit-form {
+  padding: 14px;
+  border: 1px solid #e2e6eb;
+  border-radius: 16px;
+  background: #fff;
+}
+
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -345,8 +401,8 @@ select:focus-visible {
   }
 
   .header-logo {
-    width: 42px;
-    height: 42px;
+    width: 34px;
+    height: 34px;
   }
 
   .header-wordmark {
@@ -387,12 +443,12 @@ select:focus-visible {
     left: 12px;
     display: grid;
     max-width: 520px;
-    min-height: 68px;
+    min-height: 72px;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     margin: 0 auto;
     padding: 6px;
     border: 1px solid rgba(255, 255, 255, 0.9);
-    border-radius: 22px;
+    border-radius: 999px;
     background: rgba(255, 255, 255, 0.94);
     box-shadow: 0 12px 34px rgba(48, 57, 68, 0.16);
     backdrop-filter: blur(16px);
@@ -400,8 +456,10 @@ select:focus-visible {
 
   .mobile-navigation-item {
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 5px;
     border-radius: 16px;
     color: #77808c;
   }
@@ -413,6 +471,18 @@ select:focus-visible {
 
   .settings-dialog {
     padding: 22px 18px;
+  }
+
+  .history-desktop-delete {
+    display: none;
+  }
+
+  .history-swipe-delete {
+    display: flex;
+  }
+
+  .history-transaction.is-swiped .history-transaction-content {
+    transform: translateX(-82px);
   }
 }
 

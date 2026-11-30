@@ -21,7 +21,8 @@ import {
   where, 
   orderBy, 
   deleteDoc,
-  updateDoc
+  updateDoc,
+  runTransaction
 } from 'firebase/firestore';
 
 // Konfiguration hinter den Kulissen
@@ -64,5 +65,6 @@ export {
   orderBy,
   deleteDoc,
   updateDoc,
+  runTransaction,
   type User
 };

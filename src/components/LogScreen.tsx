@@ -49,13 +49,15 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
 
   const now = new Date();
   const dateLocale = language === 'de' ? 'de-CH' : 'en-US';
+  const formattedBalance = formatMoney(userProfile?.currentBalance ?? 0);
   const formattedDateTime = now.toLocaleDateString(dateLocale, {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric'
   }) + ', ' + now.toLocaleTimeString(dateLocale, {
     hour: '2-digit',
-    minute: '2-digit'
+    minute: '2-digit',
+    hourCycle: 'h23'
   });
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -119,6 +121,9 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
       
       {/* Title as in mockup */}
       <div className="text-center pt-2">
+        <div className="mx-auto mb-4 inline-flex items-center rounded-full bg-[#d9dde2] px-5 py-3 text-4xl font-extrabold tracking-tight text-[#252a30]">
+          {formattedBalance}
+        </div>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-[#252a30] tracking-tight">
           {t.recordTransaction}
         </h1>
