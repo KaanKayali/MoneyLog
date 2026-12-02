@@ -65,7 +65,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onOpe
             <span className="header-wordmark">
               Money<span className="text-[#b95353]">Log</span>
             </span>
-            <span className="text-xs font-normal text-[#737d89]">v1.0.0</span>
+            <span className="text-xs font-normal text-[#737d89]">v1.1.0</span>
           </div>
         </div>
 

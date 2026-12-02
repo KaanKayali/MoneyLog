@@ -4,7 +4,7 @@
 
   # MoneyLog
 
-  **Version 1.0.0**
+  **Version 1.1.0**
 
   A clean, private, and responsive money tracker for everyday finances.
 
@@ -110,7 +110,7 @@ npm run preview
 
 ## Version
 
-Current release: **v1.0.0**
+Current release: **v1.1.0**
 
 See [CHANGELOG.md](CHANGELOG.md) for the release history.
 

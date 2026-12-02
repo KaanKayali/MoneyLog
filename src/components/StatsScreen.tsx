@@ -309,6 +309,7 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
   }, [balanceHistoryPoints, filteredTransactions, timeframe]);
 
   const locale = language === 'de' ? 'de-CH' : 'en-US';
+  const displayName = userProfile?.displayName || user?.displayName || user?.email?.split('@')[0];
   const balanceChartHeight = Math.max(240, Math.min(420, visibleBalancePoints.length * 28));
   const weekdayWeekendChartHeight = Math.max(200, weekdayWeekendStats.length * 44);
 
@@ -322,25 +323,25 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
   return (
     <div className="w-full space-y-4">
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-[#252a30]">{t.statsTitle}</h1>
-          <p className="mt-1 text-xs text-[#77808c]">{t.statsSub}</p>
-          <p className="mt-1 text-xs text-[#77808c]">
-            {t.signedInAs}: {user?.email || userProfile?.email || '—'}
-          </p>
+          <h1 className="text-3xl font-extrabold tracking-tight text-[#252a30] sm:text-4xl">
+            {displayName}
+          </h1>
+          <p className="mt-2 text-base font-semibold text-[#41484f] sm:text-lg">{t.statsTitle}</p>
+          <p className="mt-1 text-sm text-[#77808c] sm:text-base">{t.statsSub}</p>
         </div>
         <div className="flex items-center gap-2">
           <label htmlFor="stats-search" className="sr-only">{t.searchPlaceholder}</label>
-          <div className="relative min-w-0 flex-1 sm:w-52">
-            <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#88909b]" aria-hidden="true" />
+          <div className="relative min-w-0 flex-1 sm:w-60">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#88909b]" aria-hidden="true" />
             <input
               id="stats-search"
               type="search"
               placeholder={t.searchPlaceholder}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-full bg-[#edf0f4] py-2.5 pl-9 pr-4 text-xs text-[#252a30]"
+              className="w-full rounded-full bg-[#edf0f4] py-3 pl-10 pr-4 text-sm text-[#252a30]"
             />
           </div>
         </div>
