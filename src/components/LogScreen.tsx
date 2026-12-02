@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { useAuth } from '../AuthContext';
 import { usePreferences } from '../PreferencesContext';
 import { db, collection, addDoc } from '../firebase';
 import type { FinancialTransaction } from '../types';
+import { convertReceiptAmount } from '../receiptQr';
 import { 
   Coins, 
   Tag, 
@@ -13,8 +14,13 @@ import {
   AlertCircle,
   TrendingDown,
   TrendingUp,
-  MapPin
+  MapPin,
+  ScanQrCode
 } from 'lucide-react';
+
+const ReceiptQrScanner = lazy(() =>
+  import('./ReceiptQrScanner').then((module) => ({ default: module.ReceiptQrScanner }))
+);
 
 interface LogScreenProps {
   onTransactionAdded: () => void;
@@ -32,6 +38,7 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
   
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
 
   const categories = [
     { label: t.catFood, value: t.catFood },
@@ -137,6 +144,15 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
       {/* Main Form Fields (Mockup layout) */}
       <form onSubmit={handleSubmit} className="space-y-4">
         
+        <button
+          type="button"
+          onClick={() => setIsScannerOpen(true)}
+          className="flex w-full items-center justify-center gap-2 rounded-full border border-[#d7dce2] bg-white/70 px-5 py-3 text-sm font-semibold text-[#4b535b] transition-colors hover:bg-white"
+        >
+          <ScanQrCode className="h-4 w-4" aria-hidden="true" />
+          <span>{t.receiptScanButton}</span>
+        </button>
+
         {/* Type toggle: Expense / Income */}
         <div className="flex bg-[#e3e6eb] p-1 rounded-full text-xs font-semibold">
           <button
@@ -255,6 +271,26 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
         </button>
 
       </form>
+
+      {isScannerOpen && (
+        <Suspense fallback={
+          <div className="settings-backdrop">
+            <div role="status" className="settings-dialog max-w-md text-sm text-[#707883]">
+              {t.receiptCameraStarting}
+            </div>
+          </div>
+        }>
+          <ReceiptQrScanner
+            onClose={() => setIsScannerOpen(false)}
+            onReceiptFound={(receipt) => {
+              setAmountStr(convertReceiptAmount(receipt, currency).toFixed(2));
+              setSource(receipt.merchant);
+              setIsExpense(true);
+              setErrorMsg(null);
+            }}
+          />
+        </Suspense>
+      )}
 
     </div>
   );

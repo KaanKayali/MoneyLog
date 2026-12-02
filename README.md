@@ -40,6 +40,8 @@ and exact timestamp. Your entries stay connected to your account and can be anal
 - Organize entries with categories such as food, shopping, transport, housing, leisure, health, and salary.
 - Saves the exact date and time automatically.
 - Recalculates and updates the current account balance immediately.
+- Scan supported receipt QR codes to fill in the merchant and amount before saving.
+- Camera scanning requires permission and HTTPS (or localhost). QR codes must contain both a merchant and a total; website links and payment QR codes are not treated as receipts.
 
 ### Transaction History
 

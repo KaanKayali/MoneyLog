@@ -258,6 +258,45 @@ select:focus-visible {
   box-shadow: 0 24px 80px rgba(28, 35, 44, 0.24);
 }
 
+.receipt-scanner-preview {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+  border-radius: 20px;
+  background: #252a30;
+}
+
+.receipt-scanner-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.receipt-scanner-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(37, 42, 48, 0.68);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.receipt-scanner-frame {
+  position: absolute;
+  inset: 18%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid rgba(255, 255, 255, 0.88);
+  border-radius: 22px;
+  color: rgba(255, 255, 255, 0.9);
+  pointer-events: none;
+}
+
 .settings-choice {
   min-height: 42px;
   padding: 9px 12px;
