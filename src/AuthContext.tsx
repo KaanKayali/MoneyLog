@@ -9,9 +9,11 @@ import {
   signOut as fbSignOut, 
   onAuthStateChanged,
   doc,
+  collection,
   setDoc,
   getDoc,
   updateDoc,
+  runTransaction,
   type User
 } from './firebase';
 import type { UserProfile } from './types';
@@ -25,6 +27,7 @@ export interface AuthContextType {
   registerWithEmail: (email: string, pass: string, name?: string) => Promise<void>;
   logout: () => Promise<void>;
   updateBalance: (newBalanceInCHF: number) => Promise<void>;
+  adjustBalance: (newBalanceInCHF: number) => Promise<void>;
   refreshUserProfile: () => Promise<void>;
 }
 
@@ -138,6 +141,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const adjustBalance = async (newBalanceInCHF: number) => {
+    if (!user || !db) throw new Error('Balance storage is unavailable.');
+
+    const firestore = db;
+    const profileRef = doc(firestore, 'users', user.uid);
+    const adjustmentRef = doc(collection(firestore, 'transactions'));
+    const now = new Date();
+    const timestamp = now.toISOString();
+    const createdAt = now.getTime();
+
+    const previousBalance = await runTransaction(firestore, async (firestoreTransaction) => {
+      const profileSnapshot = await firestoreTransaction.get(profileRef);
+      if (!profileSnapshot.exists()) throw new Error('The account profile no longer exists.');
+
+      const currentBalance = Number(profileSnapshot.data().currentBalance ?? 0);
+      if (currentBalance === newBalanceInCHF) return null;
+
+      firestoreTransaction.update(profileRef, {
+        currentBalance: newBalanceInCHF,
+        initialBalanceSet: true,
+        lastBalanceAdjustmentAt: createdAt
+      });
+      firestoreTransaction.set(adjustmentRef, {
+        userId: user.uid,
+        type: 'balance-adjustment',
+        timestamp,
+        createdAt,
+        kind: 'balance-adjustment',
+        balanceBefore: currentBalance,
+        balanceAfter: newBalanceInCHF
+      });
+
+      return currentBalance;
+    });
+
+    setUserProfile((previous) => previous ? {
+      ...previous,
+      currentBalance: newBalanceInCHF,
+      initialBalanceSet: true,
+      ...(previousBalance !== null ? { lastBalanceAdjustmentAt: createdAt } : {})
+    } : null);
+  };
+
   const refreshUserProfile = async () => {
     if (user) {
       await fetchUserProfile(user);
@@ -154,6 +200,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       registerWithEmail,
       logout,
       updateBalance,
+      adjustBalance,
       refreshUserProfile
     }}>
       {children}

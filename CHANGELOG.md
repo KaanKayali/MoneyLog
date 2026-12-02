@@ -7,6 +7,25 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ---
 
+## [1.1.0] - 2026-12-02
+
+### Hinzugefügt
+- **Transaktionsverlauf**: Eigener Verlauf mit nach Tagen gruppierten Einträgen sowie Kategorie-Icon, Datum und Uhrzeit.
+- **Transaktionen verwalten**: Bestehende Buchungen lassen sich bearbeiten oder löschen; der Kontostand wird passend zur letzten manuellen Anpassung aktualisiert.
+- **Kontostandsanpassungen im Verlauf**: Manuelle Änderungen halten den vorherigen und neuen Kontostand als eigenen Verlaufseintrag fest.
+- **Erweiterte Statistiken**: Zusätzlicher Vergleich der Ausgaben an Wochentagen und Wochenenden sowie eine Verlaufsgrafik für den geschätzten Kontostand.
+- **Finanzprognosen**: Geschätzte Einnahmen, Ausgaben und Kontostände für den nächsten Monat und das nächste Jahr sowie eine mögliche Aufbrauchzeit des Guthabens auf Basis des gewählten Zeitraums.
+- **Mobile Navigation**: Drei Tabs auf größeren Bildschirmen und eine untere Navigation auf Mobilgeräten.
+- **App-Icons und Web-App-Manifest**: MoneyLog kann mit passenden Icons zum Startbildschirm hinzugefügt werden.
+
+### Verbessert
+- Statistik- und Verlaufsansichten sowie Texte für die deutsche und englische Oberfläche überarbeitet.
+- Kontostandsanpassungen werden in Statistiken nicht als Einnahmen oder Ausgaben gezählt; ältere Buchungen verändern nach einer neueren manuellen Anpassung den aktuellen Kontostand nicht mehr.
+- Angemeldete E-Mail-Adresse wird in den Einstellungen und vor dem Abmelden angezeigt.
+- Geldbeträge einschließlich negativer Kontostände korrekt formatiert.
+- Logo, Hintergrundbilder und App-Icons für die Nutzung und Bereitstellung über GitHub Pages korrigiert.
+- GitHub Actions akzeptiert Firebase-Konfiguration sowohl als Repository-Variable als auch als Secret und meldet fehlende Werte vor dem Build.
+
 ## [1.0.0] - 2026-11-29
 
 ### Hinzugefügt

@@ -18,7 +18,7 @@ const tabs = [
 ] as const;
 
 export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onOpenSettings }) => {
-  const { user, logout } = useAuth();
+  const { user, userProfile, logout } = useAuth();
   const { t } = usePreferences();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [logoutError, setLogoutError] = useState(false);
@@ -129,6 +129,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onOpe
               {t.logoutConfirmTitle}
             </h2>
             <p className="mt-2 text-sm text-[#707883]">{t.logoutConfirmMessage}</p>
+            <p className="mt-1 text-xs text-[#707883]">
+              {t.signedInAs}: {user?.email || userProfile?.email || '—'}
+            </p>
             {logoutError && <p role="alert" className="mt-3 text-sm font-medium text-[#b95353]">{t.logoutFailed}</p>}
             <div className="mt-6 flex justify-end gap-2">
               <button

@@ -2,14 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { useAuth } from '../AuthContext';
 import { usePreferences } from '../PreferencesContext';
-import type { Currency } from '../types';
+import { CURRENCY_RATES, type Currency } from '../types';
 
 interface SettingsModalProps {
   onClose: () => void;
+  onBalanceAdjusted: () => Promise<void>;
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
-  const { userProfile, updateBalance } = useAuth();
+export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, onBalanceAdjusted }) => {
+  const { user, userProfile, adjustBalance } = useAuth();
   const { t, language, setLanguage, currency, setCurrency, convertFromCHF, convertToCHF } = usePreferences();
   const [balanceInput, setBalanceInput] = useState(
     userProfile?.currentBalance !== undefined ? convertFromCHF(userProfile.currentBalance).toFixed(2) : ''
@@ -17,6 +18,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const previousCurrency = React.useRef(currency);
+
+  useEffect(() => {
+    if (previousCurrency.current === currency) return;
+    const oldCurrency = previousCurrency.current;
+    previousCurrency.current = currency;
+
+    const parsedBalance = Number.parseFloat(balanceInput.replace(',', '.'));
+    if (Number.isFinite(parsedBalance)) {
+      const convertedBalance = parsedBalance / CURRENCY_RATES[oldCurrency] * CURRENCY_RATES[currency];
+      setBalanceInput(convertedBalance.toFixed(2));
+    }
+  }, [balanceInput, currency]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -38,7 +52,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
     setError(null);
     setSuccess(false);
     try {
-      await updateBalance(convertToCHF(parsed));
+      await adjustBalance(convertToCHF(parsed));
+      await onBalanceAdjusted();
       setSuccess(true);
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'Error updating balance');
@@ -61,6 +76,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
           <div>
             <h2 id="settings-title" className="text-xl font-bold text-[#252a30]">{t.settingsHeading}</h2>
             <p className="mt-1 text-sm text-[#707883]">{t.settingsSummary}</p>
+            <p className="mt-1 text-xs text-[#707883]">
+              {t.signedInAs}: {user?.email || userProfile?.email || '—'}
+            </p>
           </div>
           <button type="button" onClick={onClose} aria-label={t.close} className="header-action">
             <X className="h-5 w-5" aria-hidden="true" />
@@ -107,6 +125,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
               {t.balanceSettingTitle}
             </label>
             <p className="text-xs text-[#707883]">{t.balanceSettingDesc}</p>
+            <p className="text-xs text-[#707883]">{t.balanceAdjustmentNote}</p>
             <div className="flex gap-2">
               <input
                 id="settings-balance"

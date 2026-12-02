@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useAuth } from '../AuthContext';
 import { usePreferences } from '../PreferencesContext';
-import { CURRENCY_RATES, type Transaction } from '../types';
+import { CURRENCY_RATES, type FinancialTransaction, type Transaction } from '../types';
 import { 
   Bar,
   BarChart,
@@ -20,7 +20,8 @@ import {
   ArrowUpRight, 
   ArrowDownLeft, 
   TrendingUp, 
-  Search
+  Search,
+  ChevronDown
 } from 'lucide-react';
 
 interface StatsScreenProps {
@@ -34,10 +35,15 @@ interface BalancePoint {
   balance: number;
 }
 
-const getBalanceChange = (transaction: Transaction) =>
-  transaction.amount < 0 || transaction.type === 'expense'
+const getBalanceChange = (transaction: Transaction) => {
+  if (transaction.type === 'balance-adjustment') {
+    return transaction.balanceAfter - transaction.balanceBefore;
+  }
+
+  return transaction.amount < 0 || transaction.type === 'expense'
     ? -Math.abs(transaction.amount)
     : Math.abs(transaction.amount);
+};
 
 const getTransactionTimestamp = (transaction: Transaction) => {
   const timestamp = Date.parse(transaction.timestamp);
@@ -45,7 +51,7 @@ const getTransactionTimestamp = (transaction: Transaction) => {
 };
 
 export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
-  const { userProfile } = useAuth();
+  const { user, userProfile } = useAuth();
   const { 
     t, 
     language,
@@ -55,9 +61,9 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
 
   const [timeframe, setTimeframe] = useState<Timeframe>('thisMonth');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [predictionsOpen, setPredictionsOpen] = useState(false);
 
-  // Filter transactions
-  const filteredTransactions = useMemo(() => {
+  const timeframeTransactions = useMemo(() => {
     const now = new Date();
     return transactions.filter(tItem => {
       const txDate = new Date(tItem.timestamp);
@@ -74,25 +80,96 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
         }
       }
 
-      if (searchQuery.trim() !== '') {
-        const q = searchQuery.toLowerCase();
-        return (
-          tItem.source.toLowerCase().includes(q) ||
-          tItem.description.toLowerCase().includes(q) ||
-          tItem.category.toLowerCase().includes(q)
-        );
-      }
-
       return true;
     });
-  }, [transactions, timeframe, searchQuery]);
+  }, [transactions, timeframe]);
+
+  const filteredTransactions = useMemo(() => {
+    if (!searchQuery.trim()) return timeframeTransactions;
+    const query = searchQuery.toLowerCase();
+
+    return timeframeTransactions.filter((transaction) =>
+      transaction.type === 'balance-adjustment'
+        ? t.balanceAdjustmentTitle.toLowerCase().includes(query)
+        : transaction.source.toLowerCase().includes(query) ||
+          transaction.description.toLowerCase().includes(query) ||
+          transaction.category.toLowerCase().includes(query)
+    );
+  }, [timeframeTransactions, searchQuery, t.balanceAdjustmentTitle]);
+
+  const periodFinancialTransactions = useMemo(
+    () => timeframeTransactions.filter(
+      (transaction): transaction is FinancialTransaction => transaction.type !== 'balance-adjustment'
+    ),
+    [timeframeTransactions]
+  );
+
+  const financialTransactions = useMemo(
+    () => filteredTransactions.filter(
+      (transaction): transaction is FinancialTransaction => transaction.type !== 'balance-adjustment'
+    ),
+    [filteredTransactions]
+  );
+
+  const prediction = useMemo(() => {
+    const now = new Date();
+    const dayInMs = 24 * 60 * 60 * 1000;
+    const firstTransactionTimestamp = periodFinancialTransactions.reduce(
+      (earliest, transaction) => Math.min(earliest, getTransactionTimestamp(transaction)),
+      Number.POSITIVE_INFINITY
+    );
+    const periodDays = timeframe === '7days'
+      ? 7
+      : timeframe === '30days'
+        ? 30
+        : timeframe === 'thisMonth'
+          ? now.getDate()
+          : Number.isFinite(firstTransactionTimestamp)
+            ? Math.max(1, (now.getTime() - firstTransactionTimestamp) / dayInMs)
+            : 0;
+
+    let income = 0;
+    let expenses = 0;
+    periodFinancialTransactions.forEach((transaction) => {
+      const amount = Math.abs(transaction.amount);
+      if (transaction.amount < 0 || transaction.type === 'expense') {
+        expenses += amount;
+      } else {
+        income += amount;
+      }
+    });
+
+    const dailyIncome = periodDays > 0 ? income / periodDays : 0;
+    const dailyExpenses = periodDays > 0 ? expenses / periodDays : 0;
+    const currentBalance = userProfile?.currentBalance ?? 0;
+    const daysUntilDepletion = dailyExpenses > 0 && currentBalance > 0
+      ? currentBalance / dailyExpenses
+      : null;
+
+    return {
+      hasData: periodFinancialTransactions.length > 0,
+      periodDays,
+      dailyIncome,
+      dailyExpenses,
+      monthIncome: dailyIncome * 30,
+      monthExpenses: dailyExpenses * 30,
+      yearIncome: dailyIncome * 365,
+      yearExpenses: dailyExpenses * 365,
+      balanceInMonth: currentBalance + (dailyIncome - dailyExpenses) * 30,
+      balanceInYear: currentBalance + (dailyIncome - dailyExpenses) * 365,
+      depletionDate: daysUntilDepletion === null
+        ? null
+        : new Date(now.getTime() + Math.ceil(daysUntilDepletion) * dayInMs),
+      alreadyDepleted: currentBalance <= 0
+    };
+  }, [periodFinancialTransactions, timeframe, userProfile?.currentBalance]);
 
   // Totals calculations (in CHF base)
   const { totalExpenseCHF, totalIncomeCHF, netDiffMonth } = useMemo(() => {
     let expCHF = 0;
     let incCHF = 0;
 
-    filteredTransactions.forEach(tItem => {
+    financialTransactions.forEach(tItem => {
       const isExp = tItem.amount < 0 || tItem.type === 'expense';
       const absCHF = Math.abs(tItem.amount);
 
@@ -110,14 +187,14 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
       totalIncomeCHF: incCHF,
       netDiffMonth: netDiff
     };
-  }, [filteredTransactions]);
+  }, [financialTransactions]);
 
   // Categories breakdown for Donut chart
   const categoryStats = useMemo(() => {
     const map: { [key: string]: number } = {};
     let totalExp = 0;
 
-    filteredTransactions.filter(tItem => tItem.amount < 0 || tItem.type === 'expense').forEach(tItem => {
+    financialTransactions.filter(tItem => tItem.amount < 0 || tItem.type === 'expense').forEach(tItem => {
       const converted = Math.abs(tItem.amount) * CURRENCY_RATES[currency];
       map[tItem.category] = (map[tItem.category] || 0) + converted;
       totalExp += converted;
@@ -134,12 +211,12 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
     })).sort((a, b) => b.value - a.value);
 
     return sorted;
-  }, [filteredTransactions, currency]);
+  }, [financialTransactions, currency]);
 
   const weekdayWeekendStats = useMemo(() => {
     const totals = new Map<string, { weekdays: number; weekend: number }>();
 
-    filteredTransactions.forEach((transaction) => {
+    financialTransactions.forEach((transaction) => {
       if (transaction.amount >= 0 && transaction.type !== 'expense') return;
 
       const category = transaction.category || t.catOther;
@@ -161,7 +238,7 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
       ...amounts,
       total: amounts.weekdays + amounts.weekend
     })).sort((a, b) => b.total - a.total);
-  }, [filteredTransactions, t.catOther]);
+  }, [financialTransactions, t.catOther]);
 
   const balanceHistoryPoints = useMemo<BalancePoint[]>(() => {
     const currentBalance = userProfile?.currentBalance;
@@ -171,12 +248,18 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
     const orderedTransactions = [...transactions].sort(
       (a, b) => getTransactionTimestamp(a) - getTransactionTimestamp(b)
     );
-    const netChange = orderedTransactions.reduce(
-      (total, transaction) => total + getBalanceChange(transaction),
-      0
-    );
-    let balance = currentBalance - netChange;
-    const dailyChanges = new Map<string, { timestamp: number; change: number }>();
+    let balance = currentBalance;
+    for (let index = orderedTransactions.length - 1; index >= 0; index -= 1) {
+      const transaction = orderedTransactions[index];
+      if (transaction.type === 'balance-adjustment') {
+        balance = transaction.balanceBefore;
+      } else {
+        balance -= getBalanceChange(transaction);
+      }
+    }
+    const openingBalance = balance;
+
+    const dailyBalances = new Map<string, { timestamp: number; balance: number }>();
 
     orderedTransactions.forEach((transaction) => {
       const timestamp = getTransactionTimestamp(transaction);
@@ -186,14 +269,12 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
         String(date.getMonth() + 1).padStart(2, '0'),
         String(date.getDate()).padStart(2, '0')
       ].join('-');
-      const dailyChange = dailyChanges.get(dayKey);
-
-      if (dailyChange) {
-        dailyChange.timestamp = timestamp;
-        dailyChange.change += getBalanceChange(transaction);
+      if (transaction.type === 'balance-adjustment') {
+        balance = transaction.balanceAfter;
       } else {
-        dailyChanges.set(dayKey, { timestamp, change: getBalanceChange(transaction) });
+        balance += getBalanceChange(transaction);
       }
+      dailyBalances.set(dayKey, { timestamp, balance });
     });
 
     const firstTransactionTimestamp = getTransactionTimestamp(orderedTransactions[0]);
@@ -201,11 +282,10 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
     const startTimestamp = Number.isFinite(profileCreatedTimestamp) && profileCreatedTimestamp < firstTransactionTimestamp
       ? profileCreatedTimestamp
       : firstTransactionTimestamp - 1;
-    const points: BalancePoint[] = [{ timestamp: startTimestamp, balance }];
+    const points: BalancePoint[] = [{ timestamp: startTimestamp, balance: openingBalance }];
 
-    dailyChanges.forEach(({ timestamp, change }) => {
-      balance += change;
-      points.push({ timestamp, balance });
+    dailyBalances.forEach(({ timestamp, balance: dailyBalance }) => {
+      points.push({ timestamp, balance: dailyBalance });
     });
 
     return points;
@@ -246,6 +326,9 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-[#252a30]">{t.statsTitle}</h1>
           <p className="mt-1 text-xs text-[#77808c]">{t.statsSub}</p>
+          <p className="mt-1 text-xs text-[#77808c]">
+            {t.signedInAs}: {user?.email || userProfile?.email || '—'}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <label htmlFor="stats-search" className="sr-only">{t.searchPlaceholder}</label>
@@ -364,6 +447,89 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
         </div>
 
       </div>
+
+      <section className="mockup-card overflow-hidden">
+        <button
+          type="button"
+          className="flex w-full items-center justify-between gap-3 p-4 text-left sm:p-5"
+          aria-expanded={predictionsOpen}
+          aria-controls="stats-predictions"
+          onClick={() => setPredictionsOpen((open) => !open)}
+        >
+          <div>
+            <h2 className="text-sm font-bold text-[#252a30]">{t.predictionsTitle}</h2>
+            <p className="mt-1 text-xs text-[#737d89]">{t.predictionsSub}</p>
+          </div>
+          <ChevronDown
+            className={`h-5 w-5 shrink-0 text-[#737d89] transition-transform ${predictionsOpen ? 'rotate-180' : ''}`}
+            aria-hidden="true"
+          />
+        </button>
+        {predictionsOpen && (
+          <div id="stats-predictions" className="space-y-4 border-t border-[#e2e6eb] p-4 sm:p-5">
+            {!prediction.hasData ? (
+              <p className="text-xs text-[#737d89]">{t.predictionsNoData}</p>
+            ) : (
+              <>
+                <p className="text-xs text-[#737d89]">
+                  {t.predictionsBasis}: {periodLabel} ({Math.ceil(prediction.periodDays)} {t.daysLabel})
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-2xl bg-[#edf0f4] p-3">
+                    <p className="text-[11px] font-medium text-[#737d89]">{t.predictionsDailyIncome}</p>
+                    <p className="mt-1 text-sm font-bold text-[#52796f]">{formatMoney(prediction.dailyIncome)}</p>
+                  </div>
+                  <div className="rounded-2xl bg-[#edf0f4] p-3">
+                    <p className="text-[11px] font-medium text-[#737d89]">{t.predictionsDailyExpenses}</p>
+                    <p className="mt-1 text-sm font-bold text-[#b95353]">{formatMoney(prediction.dailyExpenses)}</p>
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-2xl bg-[#edf0f4] p-3">
+                    <p className="text-xs font-bold text-[#252a30]">{t.predictionsMonth}</p>
+                    <p className="mt-2 text-[11px] text-[#737d89]">
+                      {t.predictionsEstimatedIncome}: {formatMoney(prediction.monthIncome)}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#737d89]">
+                      {t.predictionsEstimatedExpenses}: {formatMoney(prediction.monthExpenses)}
+                    </p>
+                    <p className="mt-2 text-sm font-bold text-[#252a30]">
+                      {t.predictionsBalance}: {formatMoney(prediction.balanceInMonth)}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-[#edf0f4] p-3">
+                    <p className="text-xs font-bold text-[#252a30]">{t.predictionsYear}</p>
+                    <p className="mt-2 text-[11px] text-[#737d89]">
+                      {t.predictionsEstimatedIncome}: {formatMoney(prediction.yearIncome)}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#737d89]">
+                      {t.predictionsEstimatedExpenses}: {formatMoney(prediction.yearExpenses)}
+                    </p>
+                    <p className="mt-2 text-sm font-bold text-[#252a30]">
+                      {t.predictionsBalance}: {formatMoney(prediction.balanceInYear)}
+                    </p>
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-[#e2e6eb] p-3">
+                  <p className="text-xs font-semibold text-[#4b535b]">{t.predictionsNoIncome}</p>
+                  <p className="mt-1 text-sm font-bold text-[#252a30]">
+                    {prediction.alreadyDepleted
+                      ? t.predictionsAlreadyDepleted
+                      : prediction.depletionDate
+                        ? prediction.depletionDate.toLocaleDateString(locale, {
+                            day: 'numeric',
+                            month: 'long',
+                            year: 'numeric'
+                          })
+                        : t.predictionsNoDepletion}
+                  </p>
+                </div>
+                <p className="text-[11px] text-[#88909b]">{t.predictionsAdjustmentNote}</p>
+              </>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Spending by category */}
       <div className="grid grid-cols-1 gap-3.5">

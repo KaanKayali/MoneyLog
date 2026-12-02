@@ -9,8 +9,35 @@ import { LogScreen } from './components/LogScreen';
 import { StatsScreen } from './components/StatsScreen';
 import { HistoryScreen } from './components/HistoryScreen';
 import { db, collection, query, where, orderBy, getDocs, doc, runTransaction } from './firebase';
-import type { Transaction } from './types';
+import type { FinancialTransaction, Transaction, TransactionUpdate } from './types';
 import { Loader2 } from 'lucide-react';
+
+const toTransaction = (id: string, data: Record<string, unknown>): Transaction => {
+  if (data.kind === 'balance-adjustment' || data.type === 'balance-adjustment') {
+    if (
+      typeof data.userId !== 'string' ||
+      typeof data.timestamp !== 'string' ||
+      typeof data.createdAt !== 'number' ||
+      typeof data.balanceBefore !== 'number' ||
+      typeof data.balanceAfter !== 'number'
+    ) {
+      throw new Error(`Balance adjustment ${id} is missing required fields.`);
+    }
+
+    return {
+      id,
+      userId: data.userId,
+      type: 'balance-adjustment',
+      kind: 'balance-adjustment',
+      timestamp: data.timestamp,
+      createdAt: data.createdAt,
+      balanceBefore: data.balanceBefore,
+      balanceAfter: data.balanceAfter
+    };
+  }
+
+  return { id, ...(data as Omit<FinancialTransaction, 'id'>) };
+};
 
 export const App: React.FC = () => {
   const { user, userProfile, loading, refreshUserProfile } = useAuth();
@@ -30,7 +57,7 @@ export const App: React.FC = () => {
       const snapshot = await getDocs(q);
       const items: Transaction[] = [];
       snapshot.forEach(docSnap => {
-        items.push({ id: docSnap.id, ...(docSnap.data() as Omit<Transaction, 'id'>) });
+        items.push(toTransaction(docSnap.id, docSnap.data()));
       });
       setTransactions(items);
     } catch (err) {
@@ -43,7 +70,7 @@ export const App: React.FC = () => {
         const snapshot = await getDocs(q2);
         const items: Transaction[] = [];
         snapshot.forEach(docSnap => {
-          items.push({ id: docSnap.id, ...(docSnap.data() as Omit<Transaction, 'id'>) });
+          items.push(toTransaction(docSnap.id, docSnap.data()));
         });
         items.sort((a, b) => b.createdAt - a.createdAt);
         setTransactions(items);
@@ -55,7 +82,7 @@ export const App: React.FC = () => {
 
   const updateTransaction = async (
     transactionId: string,
-    updates: Pick<Transaction, 'amount' | 'type' | 'category' | 'description'>
+    updates: TransactionUpdate
   ) => {
     const firestore = db;
     if (!user || !firestore) throw new Error('Transaction storage is unavailable.');
@@ -69,15 +96,23 @@ export const App: React.FC = () => {
         throw new Error('Transaction or account profile no longer exists.');
       }
 
-      const existing = transactionSnapshot.data() as Omit<Transaction, 'id'>;
+      const transactionData = transactionSnapshot.data();
+      if (transactionData.kind === 'balance-adjustment' || transactionData.type === 'balance-adjustment') {
+        throw new Error('Balance adjustment records cannot be edited.');
+      }
+      const existing = transactionData as Omit<FinancialTransaction, 'id'>;
       if (existing.userId !== user.uid) throw new Error('This transaction does not belong to the signed-in user.');
       const oldAmount = existing.type === 'expense' || existing.amount < 0
         ? -Math.abs(existing.amount)
         : Math.abs(existing.amount);
-      const newBalance = Number(profileSnapshot.data().currentBalance ?? 0) + updates.amount - oldAmount;
+      const balanceAnchor = Number(profileSnapshot.data().lastBalanceAdjustmentAt ?? 0);
+      const transactionCreatedAt = Number(existing.createdAt ?? Date.parse(existing.timestamp));
 
       firestoreTransaction.update(transactionRef, updates);
-      firestoreTransaction.update(profileRef, { currentBalance: newBalance });
+      if (!balanceAnchor || transactionCreatedAt >= balanceAnchor) {
+        const newBalance = Number(profileSnapshot.data().currentBalance ?? 0) + updates.amount - oldAmount;
+        firestoreTransaction.update(profileRef, { currentBalance: newBalance });
+      }
     });
 
     await Promise.all([fetchTransactions(), refreshUserProfile()]);
@@ -96,16 +131,24 @@ export const App: React.FC = () => {
         throw new Error('Transaction or account profile no longer exists.');
       }
 
-      const existing = transactionSnapshot.data() as Omit<Transaction, 'id'>;
+      const transactionData = transactionSnapshot.data();
+      if (transactionData.kind === 'balance-adjustment' || transactionData.type === 'balance-adjustment') {
+        throw new Error('Balance adjustment records cannot be deleted.');
+      }
+      const existing = transactionData as Omit<FinancialTransaction, 'id'>;
       if (existing.userId !== user.uid) throw new Error('This transaction does not belong to the signed-in user.');
       const amount = existing.type === 'expense' || existing.amount < 0
         ? -Math.abs(existing.amount)
         : Math.abs(existing.amount);
+      const balanceAnchor = Number(profileSnapshot.data().lastBalanceAdjustmentAt ?? 0);
+      const transactionCreatedAt = Number(existing.createdAt ?? Date.parse(existing.timestamp));
 
       firestoreTransaction.delete(transactionRef);
-      firestoreTransaction.update(profileRef, {
-        currentBalance: Number(profileSnapshot.data().currentBalance ?? 0) - amount
-      });
+      if (!balanceAnchor || transactionCreatedAt >= balanceAnchor) {
+        firestoreTransaction.update(profileRef, {
+          currentBalance: Number(profileSnapshot.data().currentBalance ?? 0) - amount
+        });
+      }
     });
 
     await Promise.all([fetchTransactions(), refreshUserProfile()]);
@@ -172,7 +215,12 @@ export const App: React.FC = () => {
           visible={Boolean(user)}
           disabled={Boolean(userProfile && !userProfile.initialBalanceSet)}
         />
-        {user && isSettingsOpen && <SettingsModal onClose={() => setIsSettingsOpen(false)} />}
+        {user && isSettingsOpen && (
+          <SettingsModal
+            onClose={() => setIsSettingsOpen(false)}
+            onBalanceAdjusted={fetchTransactions}
+          />
+        )}
       </div>
     </div>
   );

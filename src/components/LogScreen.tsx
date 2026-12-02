@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../AuthContext';
 import { usePreferences } from '../PreferencesContext';
 import { db, collection, addDoc } from '../firebase';
-import type { Transaction } from '../types';
+import type { FinancialTransaction } from '../types';
 import { 
   Coins, 
   Tag, 
@@ -10,7 +10,6 @@ import {
   Calendar, 
   ChevronRight, 
   ChevronDown, 
-  CheckCircle2, 
   AlertCircle,
   TrendingDown,
   TrendingUp,
@@ -32,7 +31,6 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
   const [isExpense, setIsExpense] = useState<boolean>(true); // Toggle or negative input
   
   const [loading, setLoading] = useState<boolean>(false);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const categories = [
@@ -80,13 +78,12 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
 
     setLoading(true);
     setErrorMsg(null);
-    setSuccessMsg(null);
 
     try {
       const nowTs = new Date();
       const amountInCHF = convertToCHF(rawNum);
 
-      const newTx: Omit<Transaction, 'id'> = {
+      const newTx: Omit<FinancialTransaction, 'id'> = {
         userId: user.uid,
         amount: amountInCHF,
         type: rawNum < 0 ? 'expense' : 'income',
@@ -106,10 +103,8 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
       setAmountStr('');
       setSource('');
       setDescription('');
-      setSuccessMsg(`${t.successBooked} ${formatMoney(newBalanceCHF)}`);
 
       onTransactionAdded();
-      setTimeout(() => setSuccessMsg(null), 3500);
     } catch (err: any) {
       setErrorMsg(err.message || 'Error recording transaction');
     } finally {
@@ -131,14 +126,6 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
           {t.recordTransaction}
         </h1>
       </div>
-
-      {/* Notifications */}
-      {successMsg && (
-        <div className="p-3.5 rounded-2xl bg-[#52796f]/15 text-[#52796f] text-xs font-semibold flex items-center gap-2 shadow-xs">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{successMsg}</span>
-        </div>
-      )}
 
       {errorMsg && (
         <div className="p-3.5 rounded-2xl bg-[#b95353]/15 text-[#b95353] text-xs font-semibold flex items-center gap-2 shadow-xs">

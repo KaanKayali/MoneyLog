@@ -10,6 +10,7 @@ import {
   Pencil,
   Receipt,
   ShoppingBag,
+  Settings2,
   Sparkles,
   Train,
   Trash2,
@@ -17,13 +18,13 @@ import {
   X
 } from 'lucide-react';
 import { usePreferences } from '../PreferencesContext';
-import type { Transaction } from '../types';
+import type { Transaction, TransactionUpdate } from '../types';
 
 interface HistoryScreenProps {
   transactions: Transaction[];
   onUpdateTransaction: (
     transactionId: string,
-    updates: Pick<Transaction, 'amount' | 'type' | 'category' | 'description'>
+    updates: TransactionUpdate
   ) => Promise<void>;
   onDeleteTransaction: (transactionId: string) => Promise<void>;
 }
@@ -117,6 +118,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   }, [transactions]);
 
   const startEditing = (transaction: Transaction) => {
+    if (transaction.type === 'balance-adjustment') return;
     const signedAmount = transaction.amount < 0 || transaction.type === 'expense'
       ? -Math.abs(transaction.amount)
       : Math.abs(transaction.amount);
@@ -197,7 +199,11 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
               </h2>
               <div className="divide-y divide-[#e2e6eb]">
                 {day.transactions.map((transaction) => {
-                  const expense = transaction.amount < 0 || transaction.type === 'expense';
+                  const isBalanceAdjustment = transaction.type === 'balance-adjustment';
+                  const amount = isBalanceAdjustment
+                    ? transaction.balanceAfter - transaction.balanceBefore
+                    : transaction.amount;
+                  const expense = !isBalanceAdjustment && (amount < 0 || transaction.type === 'expense');
                   const time = new Date(transaction.timestamp).toLocaleTimeString(locale, {
                     hour: '2-digit',
                     minute: '2-digit',
@@ -210,9 +216,11 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                       key={transaction.id}
                       className={`history-transaction ${isSwiped ? 'is-swiped' : ''}`}
                       onTouchStart={(event) => {
+                        if (isBalanceAdjustment) return;
                         touchStartX.current = event.touches.length === 1 ? event.touches[0].clientX : null;
                       }}
                       onTouchEnd={(event) => {
+                        if (isBalanceAdjustment) return;
                         if (touchStartX.current === null) return;
                         const distance = event.changedTouches[0].clientX - touchStartX.current;
                         if (distance < -45) setSwipedId(transaction.id);
@@ -220,65 +228,89 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                         touchStartX.current = null;
                       }}
                     >
-                      <button
-                        type="button"
-                        className="history-swipe-delete"
-                        aria-label={t.deleteTransaction}
-                        disabled={deletingId === transaction.id}
-                        onClick={() => {
-                          setTransactionError(null);
-                          setDeleteConfirmId(transaction.id);
-                        }}
-                      >
-                        <Trash2 className="h-5 w-5" aria-hidden="true" />
-                        <span className="text-[10px] font-semibold">{t.deleteTransaction}</span>
-                      </button>
+                      {!isBalanceAdjustment && (
+                        <button
+                          type="button"
+                          className="history-swipe-delete"
+                          aria-label={t.deleteTransaction}
+                          disabled={deletingId === transaction.id}
+                          onClick={() => {
+                            setTransactionError(null);
+                            setDeleteConfirmId(transaction.id);
+                          }}
+                        >
+                          <Trash2 className="h-5 w-5" aria-hidden="true" />
+                          <span className="text-[10px] font-semibold">{t.deleteTransaction}</span>
+                        </button>
+                      )}
                       <div className="history-transaction-content">
                         <div className="flex items-center justify-between gap-3 px-4 py-3">
                           <div className="flex min-w-0 items-center gap-3">
                             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e3e6eb] text-[#4b535b]">
-                              {getCategoryIcon(transaction.category)}
+                              {isBalanceAdjustment
+                                ? <Settings2 className="h-4 w-4" aria-hidden="true" />
+                                : getCategoryIcon(transaction.category)}
                             </div>
                             <div className="min-w-0">
                               <h3 className="truncate text-sm font-semibold text-[#252a30]">
-                                {transaction.source || transaction.category}
+                                {isBalanceAdjustment
+                                  ? t.balanceAdjustmentTitle
+                                  : transaction.source || transaction.category}
                               </h3>
                               <p className="truncate text-xs text-[#737d89]">
-                                {[time, transaction.category, transaction.description].filter(Boolean).join(' · ')}
+                                {isBalanceAdjustment
+                                  ? [
+                                      time,
+                                      typeof transaction.balanceBefore === 'number'
+                                        ? `${t.balanceBeforeLabel}: ${formatMoney(transaction.balanceBefore)}`
+                                        : '',
+                                      typeof transaction.balanceAfter === 'number'
+                                        ? `${t.balanceAfterLabel}: ${formatMoney(transaction.balanceAfter)}`
+                                        : ''
+                                    ].filter(Boolean).join(' · ')
+                                  : [time, transaction.category, transaction.description].filter(Boolean).join(' · ')}
                               </p>
                             </div>
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
-                            <span className={`text-sm font-bold ${expense ? 'text-[#252a30]' : 'text-[#52796f]'}`}>
-                              {expense ? '−' : '+'} {formatMoney(Math.abs(transaction.amount))}
+                            <span className={`text-sm font-bold ${
+                              isBalanceAdjustment ? 'text-[#4b535b]' : expense ? 'text-[#252a30]' : 'text-[#52796f]'
+                            }`}>
+                              {isBalanceAdjustment
+                                ? formatMoney(transaction.balanceAfter)
+                                : `${expense ? '−' : '+'} ${formatMoney(Math.abs(amount))}`}
                             </span>
                             <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                className="history-icon-button history-desktop-delete"
-                                aria-label={t.deleteTransaction}
-                                title={t.deleteTransaction}
-                                disabled={deletingId === transaction.id}
-                                onClick={() => {
-                                  setTransactionError(null);
-                                  setDeleteConfirmId(transaction.id);
-                                }}
-                              >
-                                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                className="history-icon-button"
-                                aria-label={t.editTransaction}
-                                title={t.editTransaction}
-                                onClick={() => startEditing(transaction)}
-                              >
-                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                              </button>
+                              {!isBalanceAdjustment && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="history-icon-button history-desktop-delete"
+                                    aria-label={t.deleteTransaction}
+                                    title={t.deleteTransaction}
+                                    disabled={deletingId === transaction.id}
+                                    onClick={() => {
+                                      setTransactionError(null);
+                                      setDeleteConfirmId(transaction.id);
+                                    }}
+                                  >
+                                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="history-icon-button"
+                                    aria-label={t.editTransaction}
+                                    title={t.editTransaction}
+                                    onClick={() => startEditing(transaction)}
+                                  >
+                                    <Pencil className="h-4 w-4" aria-hidden="true" />
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </div>
                         </div>
-                        {editingId === transaction.id && (
+                        {!isBalanceAdjustment && editingId === transaction.id && (
                           <form
                             onSubmit={(event) => saveEdit(event, transaction.id)}
                             className="history-edit-form mx-4 mb-4 space-y-3"

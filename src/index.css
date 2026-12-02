@@ -466,6 +466,7 @@ select:focus-visible {
 
   .mobile-navigation-item.is-active {
     background: #f5e8e8;
+    border-radius: 999px;
     color: #b95353;
   }
 

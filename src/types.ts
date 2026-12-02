@@ -13,17 +13,31 @@ export const CURRENCY_RATES: Record<Currency, number> = {
   GBP: 0.89  // 1 CHF ≈ 0.89 GBP
 };
 
-export interface Transaction {
+interface TransactionBase {
   id: string;
   userId: string;
-  amount: number; // positive = income, negative = expense
-  type: 'expense' | 'income';
-  category: string;
-  source: string;
-  description: string;
   timestamp: string;
   createdAt: number;
 }
+
+export interface FinancialTransaction extends TransactionBase {
+  type: 'expense' | 'income';
+  amount: number; // positive = income, negative = expense
+  category: string;
+  source: string;
+  description: string;
+  kind?: never;
+}
+
+export interface BalanceAdjustment extends TransactionBase {
+  type: 'balance-adjustment';
+  kind: 'balance-adjustment';
+  balanceBefore: number;
+  balanceAfter: number;
+}
+
+export type Transaction = FinancialTransaction | BalanceAdjustment;
+export type TransactionUpdate = Pick<FinancialTransaction, 'amount' | 'type' | 'category' | 'description'>;
 
 export interface UserProfile {
   uid: string;
@@ -31,6 +45,7 @@ export interface UserProfile {
   displayName: string | null;
   currentBalance: number; // stored in base CHF
   initialBalanceSet: boolean;
+  lastBalanceAdjustmentAt?: number;
   currency: Currency;
   createdAt: string;
 }
