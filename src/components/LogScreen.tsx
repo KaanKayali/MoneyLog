@@ -1,26 +1,28 @@
-import React, { lazy, Suspense, useState } from 'react';
+import React, { useState } from 'react';
 import { useAuth } from '../AuthContext';
 import { usePreferences } from '../PreferencesContext';
 import { db, collection, addDoc } from '../firebase';
-import type { FinancialTransaction } from '../types';
-import { convertReceiptAmount } from '../receiptQr';
+import { PAYMENT_METHODS, type FinancialTransaction, type PaymentMethod } from '../types';
+import { CATEGORY_OPTIONS } from '../categories';
 import { 
   Coins, 
   Tag, 
   Edit3, 
-  Calendar, 
+  CalendarDays,
+  Clock,
   ChevronRight, 
   ChevronDown, 
   AlertCircle,
   TrendingDown,
   TrendingUp,
   MapPin,
-  ScanQrCode
+  CreditCard
 } from 'lucide-react';
 
-const ReceiptQrScanner = lazy(() =>
-  import('./ReceiptQrScanner').then((module) => ({ default: module.ReceiptQrScanner }))
-);
+const toLocalDateTimeValue = (date: Date) => {
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return localDate.toISOString().slice(0, 16);
+};
 
 interface LogScreenProps {
   onTransactionAdded: () => void;
@@ -33,38 +35,18 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
   const [amountStr, setAmountStr] = useState<string>('');
   const [source, setSource] = useState<string>('');
   const [description, setDescription] = useState<string>('');
-  const [category, setCategory] = useState<string>(t.catFood);
+  const [category, setCategory] = useState<string>('food');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('credit-card');
+  const [transactionDateTime, setTransactionDateTime] = useState(() => toLocalDateTimeValue(new Date()));
   const [isExpense, setIsExpense] = useState<boolean>(true); // Toggle or negative input
   
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [isScannerOpen, setIsScannerOpen] = useState(false);
-
-  const categories = [
-    { label: t.catFood, value: t.catFood },
-    { label: t.catShopping, value: t.catShopping },
-    { label: t.catTransport, value: t.catTransport },
-    { label: t.catHousing, value: t.catHousing },
-    { label: t.catLeisure, value: t.catLeisure },
-    { label: t.catSalary, value: t.catSalary },
-    { label: t.catHealth, value: t.catHealth },
-    { label: t.catSubscriptions, value: t.catSubscriptions },
-    { label: t.catOther, value: t.catOther }
-  ];
 
   const now = new Date();
-  const dateLocale = language === 'de' ? 'de-CH' : 'en-US';
+  const maxDateTime = toLocalDateTimeValue(now);
   const currentBalance = userProfile?.currentBalance ?? 0;
   const formattedBalance = formatMoney(currentBalance);
-  const formattedDateTime = now.toLocaleDateString(dateLocale, {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric'
-  }) + ', ' + now.toLocaleTimeString(dateLocale, {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23'
-  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,6 +55,12 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
     let rawNum = parseFloat(amountStr.replace(',', '.'));
     if (isNaN(rawNum) || rawNum === 0) {
       setErrorMsg(language === 'de' ? 'Bitte einen Betrag ungleich 0 eingeben.' : 'Please enter a valid amount.');
+      return;
+    }
+
+    const transactionDate = new Date(transactionDateTime);
+    if (!Number.isFinite(transactionDate.getTime()) || transactionDate > new Date()) {
+      setErrorMsg(t.transactionDateTimeFutureError);
       return;
     }
 
@@ -87,7 +75,7 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
     setErrorMsg(null);
 
     try {
-      const nowTs = new Date();
+      const createdAt = new Date();
       const amountInCHF = convertToCHF(rawNum);
 
       const newTx: Omit<FinancialTransaction, 'id'> = {
@@ -95,10 +83,11 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
         amount: amountInCHF,
         type: rawNum < 0 ? 'expense' : 'income',
         category,
+        paymentMethod,
         source: source.trim() || (rawNum < 0 ? 'Ausgabe' : 'Einnahme'),
         description: description.trim(),
-        timestamp: nowTs.toISOString(),
-        createdAt: nowTs.getTime()
+        timestamp: transactionDate.toISOString(),
+        createdAt: createdAt.getTime()
       };
 
       await addDoc(collection(db, 'transactions'), newTx);
@@ -110,6 +99,7 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
       setAmountStr('');
       setSource('');
       setDescription('');
+      setTransactionDateTime(toLocalDateTimeValue(new Date()));
 
       onTransactionAdded();
     } catch (err: any) {
@@ -144,15 +134,6 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
       {/* Main Form Fields (Mockup layout) */}
       <form onSubmit={handleSubmit} className="space-y-4">
         
-        <button
-          type="button"
-          onClick={() => setIsScannerOpen(true)}
-          className="flex w-full items-center justify-center gap-2 rounded-full border border-[#d7dce2] bg-white/70 px-5 py-3 text-sm font-semibold text-[#4b535b] transition-colors hover:bg-white"
-        >
-          <ScanQrCode className="h-4 w-4" aria-hidden="true" />
-          <span>{t.receiptScanButton}</span>
-        </button>
-
         {/* Type toggle: Expense / Income */}
         <div className="flex bg-[#e3e6eb] p-1 rounded-full text-xs font-semibold">
           <button
@@ -213,9 +194,49 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
             aria-label={t.categoryLabel}
             className="w-full bg-transparent text-[#252a30] text-sm font-semibold outline-none appearance-none cursor-pointer pr-6"
           >
-            {categories.map((cat) => (
-              <option key={cat.value} value={cat.value} className="bg-white text-[#252a30]">
-                {cat.label}
+            {CATEGORY_OPTIONS.map((cat) => (
+              <option key={cat.id} value={cat.id} className="bg-white text-[#252a30]">
+                {t[cat.labelKey]}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="w-4 h-4 text-[#77808c] absolute right-5 pointer-events-none" />
+        </div>
+
+        <div className="relative flex items-center bg-[#e3e6eb] rounded-full px-5 py-4 transition-all focus-within:bg-[#dadfe6] shadow-2xs">
+          <div className="mr-3.5 flex items-center gap-1.5 text-[#656d78]" aria-hidden="true">
+            <CalendarDays className="h-5 w-5" />
+            <Clock className="h-4 w-4" />
+          </div>
+          <label htmlFor="transaction-date-time" className="sr-only">{t.transactionDateTimeLabel}</label>
+          <input
+            id="transaction-date-time"
+            type="datetime-local"
+            required
+            max={maxDateTime}
+            value={transactionDateTime}
+            onChange={(event) => setTransactionDateTime(event.target.value)}
+            aria-label={t.transactionDateTimeLabel}
+            className="w-full min-w-0 bg-transparent text-[#252a30] text-sm font-semibold outline-none"
+          />
+        </div>
+
+        <div className="relative flex items-center bg-[#e3e6eb] rounded-full px-5 py-4 transition-all focus-within:bg-[#dadfe6] shadow-2xs">
+          <div className="text-[#656d78] mr-3.5 flex items-center pointer-events-none">
+            <CreditCard className="w-5 h-5" />
+          </div>
+          <select
+            value={paymentMethod}
+            onChange={(event) => {
+              const method = PAYMENT_METHODS.find((option) => option === event.target.value);
+              if (method) setPaymentMethod(method);
+            }}
+            aria-label={t.paymentMethodLabel}
+            className="w-full bg-transparent text-[#252a30] text-sm font-semibold outline-none appearance-none cursor-pointer pr-6"
+          >
+            {PAYMENT_METHODS.map((method) => (
+              <option key={method} value={method} className="bg-white text-[#252a30]">
+                {method === 'credit-card' ? t.paymentMethodCard : method === 'twint' ? t.paymentMethodTwint : t.paymentMethodCash}
               </option>
             ))}
           </select>
@@ -252,12 +273,6 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
           />
         </div>
 
-        {/* Date display as in mockup */}
-        <div className="flex items-center gap-2.5 px-2 pt-2 text-[#77808c] text-xs font-medium">
-          <Calendar className="w-4 h-4 text-[#77808c]" />
-          <span>{formattedDateTime}</span>
-        </div>
-
         {/* Submit Button */}
         <button
           type="submit"
@@ -271,26 +286,6 @@ export const LogScreen: React.FC<LogScreenProps> = ({ onTransactionAdded }) => {
         </button>
 
       </form>
-
-      {isScannerOpen && (
-        <Suspense fallback={
-          <div className="settings-backdrop">
-            <div role="status" className="settings-dialog max-w-md text-sm text-[#707883]">
-              {t.receiptCameraStarting}
-            </div>
-          </div>
-        }>
-          <ReceiptQrScanner
-            onClose={() => setIsScannerOpen(false)}
-            onReceiptFound={(receipt) => {
-              setAmountStr(convertReceiptAmount(receipt, currency).toFixed(2));
-              setSource(receipt.merchant);
-              setIsExpense(true);
-              setErrorMsg(null);
-            }}
-          />
-        </Suspense>
-      )}
 
     </div>
   );

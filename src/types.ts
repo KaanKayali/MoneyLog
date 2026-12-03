@@ -13,6 +13,9 @@ export const CURRENCY_RATES: Record<Currency, number> = {
   GBP: 0.89  // 1 CHF ≈ 0.89 GBP
 };
 
+export const PAYMENT_METHODS = ['credit-card', 'twint', 'cash'] as const;
+export type PaymentMethod = typeof PAYMENT_METHODS[number];
+
 interface TransactionBase {
   id: string;
   userId: string;
@@ -24,6 +27,7 @@ export interface FinancialTransaction extends TransactionBase {
   type: 'expense' | 'income';
   amount: number; // positive = income, negative = expense
   category: string;
+  paymentMethod: PaymentMethod;
   source: string;
   description: string;
   kind?: never;
@@ -37,7 +41,7 @@ export interface BalanceAdjustment extends TransactionBase {
 }
 
 export type Transaction = FinancialTransaction | BalanceAdjustment;
-export type TransactionUpdate = Pick<FinancialTransaction, 'amount' | 'type' | 'category' | 'description'>;
+export type TransactionUpdate = Pick<FinancialTransaction, 'amount' | 'type' | 'category' | 'paymentMethod' | 'description'>;
 
 export interface UserProfile {
   uid: string;

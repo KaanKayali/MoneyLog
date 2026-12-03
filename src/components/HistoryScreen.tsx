@@ -18,7 +18,8 @@ import {
   X
 } from 'lucide-react';
 import { usePreferences } from '../PreferencesContext';
-import type { Transaction, TransactionUpdate } from '../types';
+import { PAYMENT_METHODS, type PaymentMethod, type Transaction, type TransactionUpdate } from '../types';
+import { CATEGORY_OPTIONS, getCategoryLabel, normalizeCategory } from '../categories';
 
 interface HistoryScreenProps {
   transactions: Transaction[];
@@ -70,18 +71,8 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   const touchStartX = useRef<number | null>(null);
   const [editAmount, setEditAmount] = useState('');
   const [editCategory, setEditCategory] = useState('');
+  const [editPaymentMethod, setEditPaymentMethod] = useState<PaymentMethod>('credit-card');
   const [editDescription, setEditDescription] = useState('');
-  const categories = [
-    t.catFood,
-    t.catShopping,
-    t.catTransport,
-    t.catHousing,
-    t.catLeisure,
-    t.catSalary,
-    t.catHealth,
-    t.catSubscriptions,
-    t.catOther
-  ];
 
   useEffect(() => {
     if (!deleteConfirmId) return;
@@ -124,7 +115,8 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
       : Math.abs(transaction.amount);
     setEditingId(transaction.id);
     setEditAmount(convertFromCHF(signedAmount).toFixed(2));
-    setEditCategory(transaction.category);
+    setEditCategory(normalizeCategory(transaction.category) ?? transaction.category);
+    setEditPaymentMethod(transaction.paymentMethod);
     setEditDescription(transaction.description);
     setTransactionError(null);
     setSwipedId(null);
@@ -146,6 +138,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
         amount,
         type: amount < 0 ? 'expense' : 'income',
         category: editCategory.trim(),
+        paymentMethod: editPaymentMethod,
         description: editDescription.trim()
       });
       setEditingId(null);
@@ -255,7 +248,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                               <h3 className="truncate text-sm font-semibold text-[#252a30]">
                                 {isBalanceAdjustment
                                   ? t.balanceAdjustmentTitle
-                                  : transaction.source || transaction.category}
+                                  : transaction.source || getCategoryLabel(transaction.category, t)}
                               </h3>
                               <p className="truncate text-xs text-[#737d89]">
                                 {isBalanceAdjustment
@@ -268,7 +261,10 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                                         ? `${t.balanceAfterLabel}: ${formatMoney(transaction.balanceAfter)}`
                                         : ''
                                     ].filter(Boolean).join(' · ')
-                                  : [time, transaction.category, transaction.description].filter(Boolean).join(' · ')}
+                                  : [time, getCategoryLabel(transaction.category, t), transaction.paymentMethod === 'credit-card'
+                                    ? t.paymentMethodCard
+                                    : transaction.paymentMethod === 'twint' ? t.paymentMethodTwint : t.paymentMethodCash,
+                                  transaction.description].filter(Boolean).join(' · ')}
                               </p>
                             </div>
                           </div>
@@ -336,12 +332,31 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                                   onChange={(event) => setEditCategory(event.target.value)}
                                   className="mockup-pill-input w-full appearance-none px-3 py-2 pr-9 text-sm"
                                 >
-                                  {!categories.includes(transaction.category) && (
-                                    <option value={transaction.category}>{transaction.category}</option>
+                                  {!CATEGORY_OPTIONS.some((category) => category.id === editCategory) && (
+                                    <option value={editCategory}>{editCategory}</option>
                                   )}
-                                  {categories.map((category) => (
-                                    <option key={category} value={category}>{category}</option>
+                                  {CATEGORY_OPTIONS.map((category) => (
+                                    <option key={category.id} value={category.id}>{t[category.labelKey]}</option>
                                   ))}
+                                </select>
+                                <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#77808c]" aria-hidden="true" />
+                              </span>
+                            </label>
+                            <label className="block text-xs font-semibold text-[#4b535b]">
+                              {t.paymentMethodLabel}
+                              <span className="relative mt-1 block">
+                                <select
+                                  required
+                                  value={editPaymentMethod}
+                                  onChange={(event) => {
+                                    const method = PAYMENT_METHODS.find((option) => option === event.target.value);
+                                    if (method) setEditPaymentMethod(method);
+                                  }}
+                                  className="mockup-pill-input w-full appearance-none px-3 py-2 pr-9 text-sm"
+                                >
+                                  <option value="credit-card">{t.paymentMethodCard}</option>
+                                  <option value="twint">{t.paymentMethodTwint}</option>
+                                  <option value="cash">{t.paymentMethodCash}</option>
                                 </select>
                                 <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#77808c]" aria-hidden="true" />
                               </span>

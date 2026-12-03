@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { useAuth } from '../AuthContext';
 import { usePreferences } from '../PreferencesContext';
-import { CURRENCY_RATES, type FinancialTransaction, type Transaction } from '../types';
+import { CURRENCY_RATES, PAYMENT_METHODS, type FinancialTransaction, type PaymentMethod, type Transaction } from '../types';
+import { getCategoryLabel, normalizeCategory } from '../categories';
 import { 
   Bar,
   BarChart,
@@ -196,22 +197,23 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
 
     financialTransactions.filter(tItem => tItem.amount < 0 || tItem.type === 'expense').forEach(tItem => {
       const converted = Math.abs(tItem.amount) * CURRENCY_RATES[currency];
-      map[tItem.category] = (map[tItem.category] || 0) + converted;
+      const category = normalizeCategory(tItem.category) ?? 'other';
+      map[category] = (map[category] || 0) + converted;
       totalExp += converted;
     });
 
     // Muted Red / Muted Green / Slate / Gray palette for chart slices
     const SLICE_COLORS = ['#b95353', '#52796f', '#738392', '#8d99a6', '#a9b3be', '#41484f'];
 
-    const sorted = Object.entries(map).map(([name, value], idx) => ({
-      name,
+    const sorted = Object.entries(map).map(([category, value], idx) => ({
+      name: getCategoryLabel(category, t),
       value: parseFloat(value.toFixed(2)),
       percentage: totalExp > 0 ? Math.round((value / totalExp) * 100) : 0,
       color: SLICE_COLORS[idx % SLICE_COLORS.length]
     })).sort((a, b) => b.value - a.value);
 
     return sorted;
-  }, [financialTransactions, currency]);
+  }, [financialTransactions, currency, t]);
 
   const weekdayWeekendStats = useMemo(() => {
     const totals = new Map<string, { weekdays: number; weekend: number }>();
@@ -219,7 +221,7 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
     financialTransactions.forEach((transaction) => {
       if (transaction.amount >= 0 && transaction.type !== 'expense') return;
 
-      const category = transaction.category || t.catOther;
+      const category = normalizeCategory(transaction.category) ?? 'other';
       const total = totals.get(category) ?? { weekdays: 0, weekend: 0 };
       const day = new Date(transaction.timestamp).getDay();
       const amount = Math.abs(transaction.amount);
@@ -234,11 +236,45 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
     });
 
     return Array.from(totals, ([category, amounts]) => ({
-      category,
+      category: getCategoryLabel(category, t),
       ...amounts,
       total: amounts.weekdays + amounts.weekend
     })).sort((a, b) => b.total - a.total);
-  }, [financialTransactions, t.catOther]);
+  }, [financialTransactions, t]);
+
+  const paymentMethodStats = useMemo(() => {
+    const totals = new Map<PaymentMethod, number>();
+    let totalExpenses = 0;
+
+    financialTransactions.forEach((transaction) => {
+      if (transaction.amount >= 0 && transaction.type !== 'expense') return;
+      const amount = Math.abs(transaction.amount);
+      totals.set(transaction.paymentMethod, (totals.get(transaction.paymentMethod) ?? 0) + amount);
+      totalExpenses += amount;
+    });
+
+    const labels: Record<PaymentMethod, string> = {
+      'credit-card': t.paymentMethodCard,
+      twint: t.paymentMethodTwint,
+      cash: t.paymentMethodCash
+    };
+    const colors: Record<PaymentMethod, string> = {
+      'credit-card': '#738392',
+      twint: '#52796f',
+      cash: '#b95353'
+    };
+
+    return PAYMENT_METHODS.map((method) => {
+      const amount = totals.get(method) ?? 0;
+      return {
+        method,
+        label: labels[method],
+        amount,
+        percentage: totalExpenses > 0 ? Math.round((amount / totalExpenses) * 100) : 0,
+        color: colors[method]
+      };
+    }).sort((a, b) => b.amount - a.amount);
+  }, [financialTransactions, t]);
 
   const balanceHistoryPoints = useMemo<BalancePoint[]>(() => {
     const currentBalance = userProfile?.currentBalance;
@@ -590,6 +626,35 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
         </div>
 
       </div>
+
+      <section className="mockup-card space-y-3 p-4 sm:p-5" aria-labelledby="payment-method-stats-title">
+        <div>
+          <h2 id="payment-method-stats-title" className="text-sm font-bold text-[#252a30]">
+            {t.paymentMethodStatsTitle}
+          </h2>
+          <p className="mt-1 text-xs text-[#737d89]">{t.paymentMethodStatsSub}</p>
+        </div>
+        <div className="space-y-3">
+          {paymentMethodStats.map((entry) => (
+            <div key={entry.method}>
+              <div className="mb-1 flex items-center justify-between gap-3 text-xs">
+                <span className="font-medium text-[#4b535b]">{entry.label}</span>
+                <span className="font-bold text-[#252a30]">{entry.percentage}%</span>
+              </div>
+              <div
+                className="h-2 overflow-hidden rounded-full bg-[#e3e6eb]"
+                role="img"
+                aria-label={`${entry.label}: ${entry.percentage}%`}
+              >
+                <div
+                  className="h-full rounded-full transition-[width]"
+                  style={{ width: `${entry.percentage}%`, backgroundColor: entry.color }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
 
       <section className="mockup-card space-y-4 p-4 sm:p-5" aria-labelledby="weekday-weekend-title">
         <h2 id="weekday-weekend-title" className="text-sm font-bold text-[#252a30]">

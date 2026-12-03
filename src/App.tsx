@@ -9,7 +9,8 @@ import { LogScreen } from './components/LogScreen';
 import { StatsScreen } from './components/StatsScreen';
 import { HistoryScreen } from './components/HistoryScreen';
 import { db, collection, query, where, orderBy, getDocs, doc, runTransaction } from './firebase';
-import type { FinancialTransaction, Transaction, TransactionUpdate } from './types';
+import { PAYMENT_METHODS, type FinancialTransaction, type Transaction, type TransactionUpdate } from './types';
+import { normalizeCategory } from './categories';
 import { Loader2 } from 'lucide-react';
 
 const toTransaction = (id: string, data: Record<string, unknown>): Transaction => {
@@ -36,7 +37,15 @@ const toTransaction = (id: string, data: Record<string, unknown>): Transaction =
     };
   }
 
-  return { id, ...(data as Omit<FinancialTransaction, 'id'>) };
+  const paymentMethod = PAYMENT_METHODS.find((method) => method === data.paymentMethod) ?? 'credit-card';
+  const category = typeof data.category === 'string' ? data.category : '';
+
+  return {
+    id,
+    ...(data as Omit<FinancialTransaction, 'id'>),
+    category: normalizeCategory(category) ?? category,
+    paymentMethod
+  };
 };
 
 export const App: React.FC = () => {
