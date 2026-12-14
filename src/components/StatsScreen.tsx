@@ -10,6 +10,7 @@ import {
   Cell,
   Line,
   LineChart,
+  Legend,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -29,7 +30,7 @@ interface StatsScreenProps {
   transactions: Transaction[];
 }
 
-type Timeframe = 'all' | '7days' | '30days' | 'thisMonth';
+type Timeframe = 'all' | 'today' | 'thisWeek' | '7days' | '30days' | 'thisMonth';
 
 interface BalancePoint {
   timestamp: number;
@@ -66,22 +67,21 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
 
   const timeframeTransactions = useMemo(() => {
     const now = new Date();
+    const startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (timeframe === 'thisWeek') {
+      startDate.setDate(startDate.getDate() - ((startDate.getDay() + 6) % 7));
+    } else if (timeframe === '7days') {
+      startDate.setDate(startDate.getDate() - 6);
+    } else if (timeframe === '30days') {
+      startDate.setDate(startDate.getDate() - 29);
+    } else if (timeframe === 'thisMonth') {
+      startDate.setDate(1);
+    }
+    const endDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+
     return transactions.filter(tItem => {
       const txDate = new Date(tItem.timestamp);
-      
-      if (timeframe === '7days') {
-        const diffDays = (now.getTime() - txDate.getTime()) / (1000 * 3600 * 24);
-        if (diffDays > 7) return false;
-      } else if (timeframe === '30days') {
-        const diffDays = (now.getTime() - txDate.getTime()) / (1000 * 3600 * 24);
-        if (diffDays > 30) return false;
-      } else if (timeframe === 'thisMonth') {
-        if (txDate.getMonth() !== now.getMonth() || txDate.getFullYear() !== now.getFullYear()) {
-          return false;
-        }
-      }
-
-      return true;
+      return txDate < endDate && (timeframe === 'all' || txDate >= startDate);
     });
   }, [transactions, timeframe]);
 
@@ -123,26 +123,66 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
       ? 7
       : timeframe === '30days'
         ? 30
-        : timeframe === 'thisMonth'
-          ? now.getDate()
-          : Number.isFinite(firstTransactionTimestamp)
-            ? Math.max(1, (now.getTime() - firstTransactionTimestamp) / dayInMs)
-            : 0;
+        : timeframe === 'today'
+          ? 1
+          : timeframe === 'thisWeek'
+            ? (now.getDay() + 6) % 7 + 1
+            : timeframe === 'thisMonth'
+              ? now.getDate()
+              : Number.isFinite(firstTransactionTimestamp)
+                ? Math.max(1, (now.getTime() - firstTransactionTimestamp) / dayInMs)
+                : 0;
 
     let income = 0;
     let expenses = 0;
+    let weekdayIncome = 0;
+    let weekdayExpenses = 0;
+    let weekendIncome = 0;
+    let weekendExpenses = 0;
+    let weekdaysInPeriod = 0;
+    let weekendDaysInPeriod = 0;
+
+    const periodStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (timeframe === 'thisWeek') {
+      periodStart.setDate(periodStart.getDate() - ((periodStart.getDay() + 6) % 7));
+    } else if (timeframe === '7days') {
+      periodStart.setDate(periodStart.getDate() - 6);
+    } else if (timeframe === '30days') {
+      periodStart.setDate(periodStart.getDate() - 29);
+    } else if (timeframe === 'thisMonth') {
+      periodStart.setDate(1);
+    } else if (timeframe === 'all' && Number.isFinite(firstTransactionTimestamp)) {
+      const firstTransactionDate = new Date(firstTransactionTimestamp);
+      periodStart.setTime(new Date(
+        firstTransactionDate.getFullYear(),
+        firstTransactionDate.getMonth(),
+        firstTransactionDate.getDate()
+      ).getTime());
+    }
+
+    for (const date = new Date(periodStart); date <= now; date.setDate(date.getDate() + 1)) {
+      if (date.getDay() === 0 || date.getDay() === 6) weekendDaysInPeriod += 1;
+      else weekdaysInPeriod += 1;
+    }
+
     periodFinancialTransactions.forEach((transaction) => {
       const amount = Math.abs(transaction.amount);
+      const isWeekend = [0, 6].includes(new Date(transaction.timestamp).getDay());
       if (transaction.amount < 0 || transaction.type === 'expense') {
         expenses += amount;
+        if (isWeekend) weekendExpenses += amount;
+        else weekdayExpenses += amount;
       } else {
         income += amount;
+        if (isWeekend) weekendIncome += amount;
+        else weekdayIncome += amount;
       }
     });
 
     const dailyIncome = periodDays > 0 ? income / periodDays : 0;
     const dailyExpenses = periodDays > 0 ? expenses / periodDays : 0;
     const currentBalance = userProfile?.currentBalance ?? 0;
+    const daysUntilMonthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate();
     const daysUntilDepletion = dailyExpenses > 0 && currentBalance > 0
       ? currentBalance / dailyExpenses
       : null;
@@ -152,11 +192,16 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
       periodDays,
       dailyIncome,
       dailyExpenses,
+      weekdayIncome: weekdaysInPeriod > 0 ? weekdayIncome / weekdaysInPeriod : 0,
+      weekdayExpenses: weekdaysInPeriod > 0 ? weekdayExpenses / weekdaysInPeriod : 0,
+      weekendIncome: weekendDaysInPeriod > 0 ? weekendIncome / weekendDaysInPeriod : 0,
+      weekendExpenses: weekendDaysInPeriod > 0 ? weekendExpenses / weekendDaysInPeriod : 0,
       monthIncome: dailyIncome * 30,
       monthExpenses: dailyExpenses * 30,
       yearIncome: dailyIncome * 365,
       yearExpenses: dailyExpenses * 365,
       balanceInMonth: currentBalance + (dailyIncome - dailyExpenses) * 30,
+      balanceAtMonthEnd: currentBalance + (dailyIncome - dailyExpenses) * daysUntilMonthEnd,
       balanceInYear: currentBalance + (dailyIncome - dailyExpenses) * 365,
       depletionDate: daysUntilDepletion === null
         ? null
@@ -236,6 +281,7 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
     });
 
     return Array.from(totals, ([category, amounts]) => ({
+      key: category,
       category: getCategoryLabel(category, t),
       ...amounts,
       total: amounts.weekdays + amounts.weekend
@@ -347,10 +393,12 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
   const locale = language === 'de' ? 'de-CH' : 'en-US';
   const displayName = userProfile?.displayName || user?.displayName || user?.email?.split('@')[0];
   const balanceChartHeight = Math.max(240, Math.min(420, visibleBalancePoints.length * 28));
-  const weekdayWeekendChartHeight = Math.max(200, weekdayWeekendStats.length * 44);
+  const weekdayWeekendChartHeight = 300;
 
   const periodLabel = {
     all: t.timeframeAll,
+    today: t.timeframeToday,
+    thisWeek: t.timeframeWeek,
     thisMonth: t.timeframeMonth,
     '30days': t.timeframe30,
     '7days': t.timeframe7
@@ -385,6 +433,8 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
 
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t.timeframeTitle}>
         {[
+          { key: 'today' as const, label: t.timeframeToday },
+          { key: 'thisWeek' as const, label: t.timeframeWeek },
           { key: 'thisMonth' as const, label: t.timeframeMonth },
           { key: '30days' as const, label: t.timeframe30 },
           { key: '7days' as const, label: t.timeframe7 },
@@ -504,6 +554,16 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
         </button>
         {predictionsOpen && (
           <div id="stats-predictions" className="space-y-4 border-t border-[#e2e6eb] p-4 sm:p-5">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-2xl bg-[#edf0f4] p-3">
+                <p className="text-[11px] font-medium text-[#737d89]">{t.averageMonthlyExpenses}</p>
+                <p className="mt-1 text-sm font-bold text-[#b95353]">{formatMoney(prediction.monthExpenses)}</p>
+              </div>
+              <div className="rounded-2xl bg-[#edf0f4] p-3">
+                <p className="text-[11px] font-medium text-[#737d89]">{t.averageYearlyExpenses}</p>
+                <p className="mt-1 text-sm font-bold text-[#b95353]">{formatMoney(prediction.yearExpenses)}</p>
+              </div>
+            </div>
             {!prediction.hasData ? (
               <p className="text-xs text-[#737d89]">{t.predictionsNoData}</p>
             ) : (
@@ -521,14 +581,33 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
                     <p className="mt-1 text-sm font-bold text-[#b95353]">{formatMoney(prediction.dailyExpenses)}</p>
                   </div>
                 </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-2xl bg-[#edf0f4] p-3">
+                    <p className="text-[11px] font-medium text-[#737d89]">{t.predictionsWeekdayIncome}</p>
+                    <p className="mt-1 text-sm font-bold text-[#52796f]">{formatMoney(prediction.weekdayIncome)}</p>
+                  </div>
+                  <div className="rounded-2xl bg-[#edf0f4] p-3">
+                    <p className="text-[11px] font-medium text-[#737d89]">{t.predictionsWeekdayExpenses}</p>
+                    <p className="mt-1 text-sm font-bold text-[#b95353]">{formatMoney(prediction.weekdayExpenses)}</p>
+                  </div>
+                  <div className="rounded-2xl bg-[#edf0f4] p-3">
+                    <p className="text-[11px] font-medium text-[#737d89]">{t.predictionsWeekendIncome}</p>
+                    <p className="mt-1 text-sm font-bold text-[#52796f]">{formatMoney(prediction.weekendIncome)}</p>
+                  </div>
+                  <div className="rounded-2xl bg-[#edf0f4] p-3">
+                    <p className="text-[11px] font-medium text-[#737d89]">{t.predictionsWeekendExpenses}</p>
+                    <p className="mt-1 text-sm font-bold text-[#b95353]">{formatMoney(prediction.weekendExpenses)}</p>
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-[#e2e6eb] p-3">
+                  <p className="text-xs font-semibold text-[#4b535b]">{t.predictionsBalanceMonthEnd}</p>
+                  <p className="mt-1 text-sm font-bold text-[#252a30]">{formatMoney(prediction.balanceAtMonthEnd)}</p>
+                </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="rounded-2xl bg-[#edf0f4] p-3">
                     <p className="text-xs font-bold text-[#252a30]">{t.predictionsMonth}</p>
                     <p className="mt-2 text-[11px] text-[#737d89]">
                       {t.predictionsEstimatedIncome}: {formatMoney(prediction.monthIncome)}
-                    </p>
-                    <p className="mt-1 text-[11px] text-[#737d89]">
-                      {t.predictionsEstimatedExpenses}: {formatMoney(prediction.monthExpenses)}
                     </p>
                     <p className="mt-2 text-sm font-bold text-[#252a30]">
                       {t.predictionsBalance}: {formatMoney(prediction.balanceInMonth)}
@@ -538,9 +617,6 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
                     <p className="text-xs font-bold text-[#252a30]">{t.predictionsYear}</p>
                     <p className="mt-2 text-[11px] text-[#737d89]">
                       {t.predictionsEstimatedIncome}: {formatMoney(prediction.yearIncome)}
-                    </p>
-                    <p className="mt-1 text-[11px] text-[#737d89]">
-                      {t.predictionsEstimatedExpenses}: {formatMoney(prediction.yearExpenses)}
                     </p>
                     <p className="mt-2 text-sm font-bold text-[#252a30]">
                       {t.predictionsBalance}: {formatMoney(prediction.balanceInYear)}
@@ -660,34 +736,37 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
         <h2 id="weekday-weekend-title" className="text-sm font-bold text-[#252a30]">
           {t.weekdayWeekendTitle}
         </h2>
-        <div className="flex flex-wrap gap-x-5 gap-y-2 text-[11px] text-[#616872]">
-          <span className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#8d99a6]" aria-hidden="true" />
-            {t.weekdays}
-          </span>
-          <span className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#b95353]" aria-hidden="true" />
-            {t.weekend}
-          </span>
-        </div>
         {weekdayWeekendStats.length === 0 ? (
           <p className="py-4 text-center text-xs text-[#88909b]">{t.chartNoExpenses}</p>
         ) : (
           <div className="w-full min-w-0">
             <ResponsiveContainer width="100%" height={weekdayWeekendChartHeight}>
               <BarChart
-                data={weekdayWeekendStats}
-                layout="vertical"
-                barCategoryGap="28%"
-                margin={{ top: 4, right: 12, bottom: 4, left: 0 }}
+                data={[
+                  {
+                    dayType: t.weekdays,
+                    ...Object.fromEntries(weekdayWeekendStats.map((entry) => [entry.key, entry.weekdays]))
+                  },
+                  {
+                    dayType: t.weekend,
+                    ...Object.fromEntries(weekdayWeekendStats.map((entry) => [entry.key, entry.weekend]))
+                  }
+                ]}
+                barCategoryGap="45%"
+                margin={{ top: 8, right: 12, bottom: 8, left: 0 }}
               >
-                <CartesianGrid horizontal={false} stroke="#e2e6eb" />
-                <XAxis type="number" hide />
-                <YAxis
+                <CartesianGrid vertical={false} stroke="#e2e6eb" />
+                <XAxis
                   type="category"
-                  dataKey="category"
-                  width={110}
+                  dataKey="dayType"
                   tick={{ fill: '#4b535b', fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <YAxis
+                  type="number"
+                  tickFormatter={(value) => formatMoney(Number(value))}
+                  tick={{ fill: '#737d89', fontSize: 10 }}
                   tickLine={false}
                   axisLine={false}
                 />
@@ -695,8 +774,16 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
                   formatter={(value, name) => [formatMoney(Number(value)), String(name)]}
                   cursor={{ fill: 'rgba(255,255,255,0.45)' }}
                 />
-                <Bar dataKey="weekdays" name={t.weekdays} stackId="days" fill="#8d99a6" />
-                <Bar dataKey="weekend" name={t.weekend} stackId="days" fill="#b95353" radius={[0, 7, 7, 0]} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                {weekdayWeekendStats.map((entry, index) => (
+                  <Bar
+                    key={entry.key}
+                    dataKey={entry.key}
+                    name={entry.category}
+                    stackId="categories"
+                    fill={['#b95353', '#52796f', '#738392', '#8d99a6', '#a9b3be', '#41484f'][index % 6]}
+                  />
+                ))}
               </BarChart>
             </ResponsiveContainer>
           </div>

@@ -41,7 +41,10 @@ export interface BalanceAdjustment extends TransactionBase {
 }
 
 export type Transaction = FinancialTransaction | BalanceAdjustment;
-export type TransactionUpdate = Pick<FinancialTransaction, 'amount' | 'type' | 'category' | 'paymentMethod' | 'description'>;
+export type TransactionUpdate = Pick<
+  FinancialTransaction,
+  'amount' | 'type' | 'category' | 'paymentMethod' | 'description' | 'source' | 'timestamp'
+>;
 
 export interface UserProfile {
   uid: string;

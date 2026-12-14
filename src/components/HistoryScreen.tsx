@@ -55,6 +55,11 @@ const getCategoryIcon = (category: string) => {
   return <Icon className="h-4 w-4" aria-hidden="true" />;
 };
 
+const toLocalDateTimeValue = (date: Date) => {
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return localDate.toISOString().slice(0, 16);
+};
+
 export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   transactions,
   onUpdateTransaction,
@@ -73,6 +78,8 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   const [editCategory, setEditCategory] = useState('');
   const [editPaymentMethod, setEditPaymentMethod] = useState<PaymentMethod>('credit-card');
   const [editDescription, setEditDescription] = useState('');
+  const [editSource, setEditSource] = useState('');
+  const [editTimestamp, setEditTimestamp] = useState('');
 
   useEffect(() => {
     if (!deleteConfirmId) return;
@@ -118,6 +125,8 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
     setEditCategory(normalizeCategory(transaction.category) ?? transaction.category);
     setEditPaymentMethod(transaction.paymentMethod);
     setEditDescription(transaction.description);
+    setEditSource(transaction.source);
+    setEditTimestamp(toLocalDateTimeValue(new Date(transaction.timestamp)));
     setTransactionError(null);
     setSwipedId(null);
   };
@@ -130,6 +139,12 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
       return;
     }
 
+    const transactionDate = new Date(editTimestamp);
+    if (!Number.isFinite(transactionDate.getTime()) || transactionDate > new Date()) {
+      setTransactionError({ id: transactionId, message: t.transactionDateTimeFutureError });
+      return;
+    }
+
     const amount = convertToCHF(parsedAmount);
     setSavingId(transactionId);
     setTransactionError(null);
@@ -139,7 +154,9 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
         type: amount < 0 ? 'expense' : 'income',
         category: editCategory.trim(),
         paymentMethod: editPaymentMethod,
-        description: editDescription.trim()
+        description: editDescription.trim(),
+        source: editSource.trim(),
+        timestamp: transactionDate.toISOString()
       });
       setEditingId(null);
     } catch (error) {
@@ -311,6 +328,26 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                             onSubmit={(event) => saveEdit(event, transaction.id)}
                             className="history-edit-form mx-4 mb-4 space-y-3"
                           >
+                            <label className="block text-xs font-semibold text-[#4b535b]">
+                              {t.transactionDateTimeLabel}
+                              <input
+                                type="datetime-local"
+                                required
+                                max={toLocalDateTimeValue(new Date())}
+                                value={editTimestamp}
+                                onChange={(event) => setEditTimestamp(event.target.value)}
+                                className="mockup-pill-input mt-1 w-full px-3 py-2 text-sm"
+                              />
+                            </label>
+                            <label className="block text-xs font-semibold text-[#4b535b]">
+                              {t.sourceLabel}
+                              <input
+                                type="text"
+                                value={editSource}
+                                onChange={(event) => setEditSource(event.target.value)}
+                                className="mockup-pill-input mt-1 w-full px-3 py-2 text-sm"
+                              />
+                            </label>
                             <label className="block text-xs font-semibold text-[#4b535b]">
                               {t.transactionAmountLabel}
                               <input
