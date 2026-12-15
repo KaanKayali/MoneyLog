@@ -18,6 +18,7 @@ import {
   X
 } from 'lucide-react';
 import { usePreferences } from '../PreferencesContext';
+import { useAuth } from '../AuthContext';
 import { PAYMENT_METHODS, type PaymentMethod, type Transaction, type TransactionUpdate } from '../types';
 import { CATEGORY_OPTIONS, getCategoryLabel, normalizeCategory } from '../categories';
 
@@ -65,8 +66,14 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   onUpdateTransaction,
   onDeleteTransaction
 }) => {
+  const { userProfile } = useAuth();
   const { t, language, formatMoney, convertFromCHF, convertToCHF } = usePreferences();
   const locale = language === 'de' ? 'de-CH' : 'en-US';
+  const [currentMonthKey] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [expandedMonths, setExpandedMonths] = useState<Set<string>>(() => new Set([currentMonthKey]));
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [swipedId, setSwipedId] = useState<string | null>(null);
@@ -114,6 +121,52 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
 
     return Array.from(groups.entries());
   }, [transactions]);
+
+  const transactionMonths = useMemo(() => {
+    const months = new Map<string, { date: Date; days: typeof transactionDays }>();
+    transactionDays.forEach(([dayKey, day]) => {
+      const monthKey = dayKey.slice(0, 7);
+      const month = months.get(monthKey);
+      if (month) {
+        month.days.push([dayKey, day]);
+      } else {
+        months.set(monthKey, { date: day.date, days: [[dayKey, day]] });
+      }
+    });
+    return Array.from(months.entries());
+  }, [transactionDays]);
+
+  const showMonthGroups = transactionMonths.some(([monthKey]) => monthKey !== currentMonthKey);
+
+  const trackingDates = useMemo(() => {
+    const financialTransactions = transactions.filter(
+      (transaction) => transaction.type !== 'balance-adjustment'
+    );
+    const firstEntryTimestamp = financialTransactions.reduce((earliest, transaction) => {
+      const parsedTimestamp = Date.parse(transaction.timestamp);
+      const timestamp = Number.isFinite(parsedTimestamp) ? parsedTimestamp : transaction.createdAt;
+      return Math.min(earliest, timestamp);
+    }, Number.POSITIVE_INFINITY);
+    const adjustmentTimestamp = transactions
+      .filter((transaction) => transaction.type === 'balance-adjustment')
+      .reduce((latest, transaction) => Math.max(latest, transaction.createdAt), 0);
+
+    return {
+      firstEntryTimestamp: Number.isFinite(firstEntryTimestamp) ? firstEntryTimestamp : null,
+      lastBalanceAdjustmentTimestamp: Math.max(
+        adjustmentTimestamp,
+        userProfile?.lastBalanceAdjustmentAt ?? 0
+      ) || null
+    };
+  }, [transactions, userProfile?.lastBalanceAdjustmentAt]);
+
+  const formatTrackingDate = (timestamp: number | null) => timestamp === null
+    ? t.trackingDateUnavailable
+    : new Date(timestamp).toLocaleString(locale, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      hourCycle: 'h23'
+    });
 
   const startEditing = (transaction: Transaction) => {
     if (transaction.type === 'balance-adjustment') return;
@@ -187,6 +240,14 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
     <div className="space-y-5">
       <header>
         <h1 className="text-2xl font-extrabold tracking-tight text-[#252a30]">{t.historyTitle}</h1>
+        <div className="mt-1 text-sm text-[#77808c]">
+          <p>
+            {t.firstTrackedEntry}: {formatTrackingDate(trackingDates.firstEntryTimestamp)}
+          </p>
+          <p>
+            {t.lastBalanceAdjustment}: {formatTrackingDate(trackingDates.lastBalanceAdjustmentTimestamp)}
+          </p>
+        </div>
       </header>
 
       {transactionDays.length === 0 ? (
@@ -196,19 +257,49 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
         </div>
       ) : (
         <section aria-label={t.historyTitle} className="space-y-4">
-          {transactionDays.map(([dayKey, day]) => (
-            <div key={dayKey} className="mockup-card overflow-hidden">
-              <h2 className="flex items-center gap-2 border-b border-[#e2e6eb] px-4 py-3 text-sm font-semibold text-[#4b535b]">
-                <CalendarDays className="h-4 w-4 text-[#737d89]" aria-hidden="true" />
-                {day.date.toLocaleDateString(locale, {
-                  weekday: 'long',
-                  day: 'numeric',
-                  month: 'long',
-                  year: 'numeric'
-                })}
-              </h2>
-              <div className="divide-y divide-[#e2e6eb]">
-                {day.transactions.map((transaction) => {
+          {transactionMonths.map(([monthKey, month]) => {
+            const isExpanded = expandedMonths.has(monthKey);
+            return (
+              <div key={monthKey} className="space-y-3">
+                {showMonthGroups && (
+                  <div className="mockup-card overflow-hidden">
+                    <h2>
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() => setExpandedMonths((current) => {
+                          const next = new Set(current);
+                          if (next.has(monthKey)) next.delete(monthKey);
+                          else next.add(monthKey);
+                          return next;
+                        })}
+                        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm font-semibold text-[#4b535b]"
+                      >
+                        <span className="flex items-center gap-2">
+                          <CalendarDays className="h-4 w-4 text-[#737d89]" aria-hidden="true" />
+                          {month.date.toLocaleDateString(locale, { month: 'long', year: 'numeric' })}
+                        </span>
+                        <ChevronDown
+                          className={`h-4 w-4 transition-transform ${isExpanded ? '' : '-rotate-90'}`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </h2>
+                  </div>
+                )}
+                {(!showMonthGroups || isExpanded) && month.days.map(([dayKey, day]) => (
+                  <div key={dayKey} className="mockup-card overflow-hidden">
+                    <h2 className="flex items-center gap-2 border-b border-[#e2e6eb] px-4 py-3 text-sm font-semibold text-[#4b535b]">
+                      <CalendarDays className="h-4 w-4 text-[#737d89]" aria-hidden="true" />
+                      {day.date.toLocaleDateString(locale, {
+                        weekday: 'long',
+                        day: 'numeric',
+                        month: 'long',
+                        year: 'numeric'
+                      })}
+                    </h2>
+                    <div className="divide-y divide-[#e2e6eb]">
+                      {day.transactions.map((transaction) => {
                   const isBalanceAdjustment = transaction.type === 'balance-adjustment';
                   const amount = isBalanceAdjustment
                     ? transaction.balanceAfter - transaction.balanceBefore
@@ -435,10 +526,13 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                       </div>
                     </article>
                   );
-                })}
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </section>
       )}
       {deleteConfirmId && (

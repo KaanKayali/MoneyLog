@@ -37,6 +37,8 @@ interface BalancePoint {
   balance: number;
 }
 
+const CATEGORY_CHART_COLORS = ['#b95353', '#52796f', '#738392', '#8d99a6', '#a9b3be', '#41484f'];
+
 const getBalanceChange = (transaction: Transaction) => {
   if (transaction.type === 'balance-adjustment') {
     return transaction.balanceAfter - transaction.balanceBefore;
@@ -288,6 +290,85 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
     })).sort((a, b) => b.total - a.total);
   }, [financialTransactions, t]);
 
+  const weekdayAverageStats = useMemo(() => {
+    const now = new Date();
+    const periodEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const periodStart = new Date(periodEnd);
+
+    if (timeframe === 'thisWeek') {
+      periodStart.setDate(periodStart.getDate() - ((periodStart.getDay() + 6) % 7));
+    } else if (timeframe === '7days') {
+      periodStart.setDate(periodStart.getDate() - 6);
+    } else if (timeframe === '30days') {
+      periodStart.setDate(periodStart.getDate() - 29);
+    } else if (timeframe === 'thisMonth') {
+      periodStart.setDate(1);
+    } else if (timeframe === 'all') {
+      const firstTransactionTimestamp = periodFinancialTransactions.reduce(
+        (earliest, transaction) => Math.min(earliest, getTransactionTimestamp(transaction)),
+        Number.POSITIVE_INFINITY
+      );
+      if (!Number.isFinite(firstTransactionTimestamp)) {
+        return { data: [], categories: [], maxAverage: 0 };
+      }
+      const firstTransactionDate = new Date(firstTransactionTimestamp);
+      periodStart.setFullYear(
+        firstTransactionDate.getFullYear(),
+        firstTransactionDate.getMonth(),
+        firstTransactionDate.getDate()
+      );
+    }
+
+    const weekdayCounts = Array.from({ length: 7 }, () => 0);
+    for (const date = new Date(periodStart); date <= periodEnd; date.setDate(date.getDate() + 1)) {
+      weekdayCounts[date.getDay()] += 1;
+    }
+
+    const expensesByCategory = new Map<string, number[]>();
+    financialTransactions.forEach((transaction) => {
+      if (transaction.amount >= 0 && transaction.type !== 'expense') return;
+
+      const category = normalizeCategory(transaction.category) ?? 'other';
+      const weekday = new Date(getTransactionTimestamp(transaction)).getDay();
+      const totals = expensesByCategory.get(category) ?? Array.from({ length: 7 }, () => 0);
+      totals[weekday] += Math.abs(transaction.amount);
+      expensesByCategory.set(category, totals);
+    });
+
+    const categories = Array.from(expensesByCategory, ([key, amounts]) => ({
+      key,
+      name: getCategoryLabel(key, t),
+      total: amounts.reduce((sum, amount) => sum + amount, 0),
+      amounts
+    })).sort((a, b) => b.total - a.total);
+    const weekdayOrder = [1, 2, 3, 4, 5, 6, 0];
+    const weekdayLabels = [
+      t.weekdayMonday,
+      t.weekdayTuesday,
+      t.weekdayWednesday,
+      t.weekdayThursday,
+      t.weekdayFriday,
+      t.weekdaySaturday,
+      t.weekdaySunday
+    ];
+    const data: Array<Record<string, string | number>> = weekdayOrder.map((weekday, index) => ({
+      day: weekdayLabels[index],
+      ...Object.fromEntries(categories.map((category) => [
+        category.key,
+        weekdayCounts[weekday] > 0 ? category.amounts[weekday] / weekdayCounts[weekday] : 0
+      ]))
+    }));
+    const maxAverage = data.reduce((maximum, day) => {
+      const total = categories.reduce(
+        (sum, category) => sum + Number(day[category.key] ?? 0),
+        0
+      );
+      return Math.max(maximum, total);
+    }, 0);
+
+    return { data, categories, maxAverage };
+  }, [financialTransactions, periodFinancialTransactions, timeframe, t]);
+
   const paymentMethodStats = useMemo(() => {
     const totals = new Map<PaymentMethod, number>();
     let totalExpenses = 0;
@@ -390,7 +471,34 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
     return balanceHistoryPoints.slice(Math.max(firstVisibleIndex - 1, 0));
   }, [balanceHistoryPoints, filteredTransactions, timeframe]);
 
+  const trackingDates = useMemo(() => {
+    const firstEntryTimestamp = transactions
+      .filter((transaction) => transaction.type !== 'balance-adjustment')
+      .reduce(
+        (earliest, transaction) => Math.min(earliest, getTransactionTimestamp(transaction)),
+        Number.POSITIVE_INFINITY
+      );
+    const adjustmentTimestamp = transactions
+      .filter((transaction) => transaction.type === 'balance-adjustment')
+      .reduce((latest, transaction) => Math.max(latest, transaction.createdAt), 0);
+
+    return {
+      firstEntryTimestamp: Number.isFinite(firstEntryTimestamp) ? firstEntryTimestamp : null,
+      lastBalanceAdjustmentTimestamp: Math.max(
+        adjustmentTimestamp,
+        userProfile?.lastBalanceAdjustmentAt ?? 0
+      ) || null
+    };
+  }, [transactions, userProfile?.lastBalanceAdjustmentAt]);
+
   const locale = language === 'de' ? 'de-CH' : 'en-US';
+  const formatTrackingDate = (timestamp: number | null) => timestamp === null
+    ? t.trackingDateUnavailable
+    : new Date(timestamp).toLocaleString(locale, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      hourCycle: 'h23'
+    });
   const displayName = userProfile?.displayName || user?.displayName || user?.email?.split('@')[0];
   const balanceChartHeight = Math.max(240, Math.min(420, visibleBalancePoints.length * 28));
   const weekdayWeekendChartHeight = 300;
@@ -414,6 +522,14 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
           </h1>
           <p className="mt-2 text-base font-semibold text-[#41484f] sm:text-lg">{t.statsTitle}</p>
           <p className="mt-1 text-sm text-[#77808c] sm:text-base">{t.statsSub}</p>
+          <div className="mt-1 text-xs text-[#77808c]">
+            <p>
+              {t.firstTrackedEntry}: {formatTrackingDate(trackingDates.firstEntryTimestamp)}
+            </p>
+            <p>
+              {t.lastBalanceAdjustment}: {formatTrackingDate(trackingDates.lastBalanceAdjustmentTimestamp)}
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <label htmlFor="stats-search" className="sr-only">{t.searchPlaceholder}</label>
@@ -781,7 +897,60 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ transactions }) => {
                     dataKey={entry.key}
                     name={entry.category}
                     stackId="categories"
-                    fill={['#b95353', '#52796f', '#738392', '#8d99a6', '#a9b3be', '#41484f'][index % 6]}
+                    fill={CATEGORY_CHART_COLORS[index % CATEGORY_CHART_COLORS.length]}
+                  />
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </section>
+
+      <section className="mockup-card space-y-3 p-4 sm:p-5" aria-labelledby="weekday-average-title">
+        <div>
+          <h2 id="weekday-average-title" className="text-sm font-bold text-[#252a30]">
+            {t.weekdayAverageTitle}
+          </h2>
+          <p className="mt-1 text-xs text-[#737d89]">{t.weekdayAverageSub}</p>
+        </div>
+        {weekdayAverageStats.categories.length === 0 ? (
+          <p className="py-4 text-center text-xs text-[#88909b]">{t.chartNoExpenses}</p>
+        ) : (
+          <div className="w-full min-w-0">
+            <ResponsiveContainer width="100%" height={320}>
+              <BarChart
+                data={weekdayAverageStats.data}
+                margin={{ top: 8, right: 12, bottom: 8, left: 0 }}
+              >
+                <CartesianGrid vertical={false} stroke="#e2e6eb" />
+                <XAxis
+                  type="category"
+                  dataKey="day"
+                  interval={0}
+                  tick={{ fill: '#4b535b', fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <YAxis
+                  type="number"
+                  domain={[0, weekdayAverageStats.maxAverage]}
+                  tickFormatter={(value) => formatMoney(Number(value))}
+                  tick={{ fill: '#737d89', fontSize: 10 }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <Tooltip
+                  formatter={(value, name) => [formatMoney(Number(value)), String(name)]}
+                  cursor={{ fill: 'rgba(255,255,255,0.45)' }}
+                />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                {weekdayAverageStats.categories.map((category, index) => (
+                  <Bar
+                    key={category.key}
+                    dataKey={category.key}
+                    name={category.name}
+                    stackId="weekday-average"
+                    fill={CATEGORY_CHART_COLORS[index % CATEGORY_CHART_COLORS.length]}
                   />
                 ))}
               </BarChart>
